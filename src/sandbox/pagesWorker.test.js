@@ -3,11 +3,10 @@ import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expect, it } from 'vitest';
 
-it('serves navigation and root assets through a registered channel without waiting for document readiness', async () => {
+it.each(['aB_12-cD34E', '11111111-1111-1111-1111-111111111111'])('serves navigation and root assets through a registered channel without waiting for document readiness (%s)', async session => {
   const handlers = {};
   const self = { location: new URL('https://sunwu51.github.io/TabPilot/preview/sw.js'), addEventListener: (name, fn) => { handlers[name] = fn; }, clients: new Proxy({}, { get() { throw new Error('Must not wait for document readiness'); } }) };
   runInNewContext(readFileSync(new URL('../../pages-preview/preview/sw.js', import.meta.url), 'utf8'), { self, URL, Response, Headers, ReadableStream, MessageChannel, crypto, setTimeout, clearTimeout, Uint8Array, TextDecoder, console });
-  const session = '11111111-1111-1111-1111-111111111111';
   const channel = new MessageChannel();
   const uris = [];
   channel.port1.onmessage = ({ data, ports }) => {

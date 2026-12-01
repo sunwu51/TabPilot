@@ -15,7 +15,10 @@ to the guest. External hosts continue using normal browser networking.
 
 GitHub serves static code only; guest HTTP/WS traffic stays in the browser.
 This is not an Internet tunnel. Links contain private capabilities in the hash;
-they expire after 24 hours or browser restart. Session credentials are moved to
+they expire after 24 hours or browser restart. New sessions use an 11-character
+Base64URL public ID (64 random bits) and a 22-character private token (128 random
+bits), generated with crypto.getRandomValues. Generating the first short link
+replaces any stored legacy UUID credentials; reopen old previews from Webshell. Session credentials are moved to
 tab sessionStorage before navigation. The external interface cannot execute
 commands or access file/tool APIs. An open connection keeps the sandbox awake.
 Manual shutdown closes active requests. The extension's local iframe preview

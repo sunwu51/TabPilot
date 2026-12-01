@@ -2,14 +2,14 @@
 (() => {
   'use strict';
   const base = new URL('.', document.currentScript.src).pathname;
-  const routeRE = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'vm/([a-f0-9-]{36})-(\\d+)(/.*)?$');
+  const routeRE = new RegExp('^' + base.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + 'vm/([A-Za-z0-9_-]{11}|[a-f0-9-]{36})-(\\d+)(/.*)?$');
   const here = routeRE.exec(location.pathname);
   const hash = new URLSearchParams(location.hash.slice(1));
   let config;
   try {
     if (!here && hash.has('token')) {
       config = { extension: hash.get('extension'), session: hash.get('session'), token: hash.get('token') };
-      if (!/^[a-p]{32}$/.test(config.extension) || !/^[a-f0-9-]{36}$/.test(config.session)) throw new Error('Invalid preview link');
+      if (!/^[a-p]{32}$/.test(config.extension) || !/^(?:[A-Za-z0-9_-]{11}|[a-f0-9-]{36})$/.test(config.session)) throw new Error('Invalid preview link');
       sessionStorage.setItem('tabpilot-preview:' + config.session, JSON.stringify(config));
       history.replaceState(null, '', location.pathname); // Capability never enters request paths or referrers.
     } else if (here) config = JSON.parse(sessionStorage.getItem('tabpilot-preview:' + here[1]));

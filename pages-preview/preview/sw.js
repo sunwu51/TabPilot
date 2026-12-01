@@ -1,5 +1,5 @@
 const BASE = new URL('.', self.location.href).pathname;
-const CACHE = 'tabpilot-preview-v5';
+const CACHE = 'tabpilot-preview-v6';
 const STATIC = ['index.html', 'bridge.js', 'launcher.js', 'style.css'].map(name => BASE + name);
 const routes = new Map();
 const waiters = new Map();
@@ -21,7 +21,7 @@ function clientConnection(id, session) {
 function parse(value) {
   const url = new URL(value, self.location.origin);
   if (url.origin !== self.location.origin || !url.pathname.startsWith(BASE + 'vm/')) return null;
-  const match = /^([a-f0-9-]{36})-(\d+)(\/.*)?$/.exec(url.pathname.slice((BASE + 'vm/').length));
+  const match = /^([A-Za-z0-9_-]{11}|[a-f0-9-]{36})-(\d+)(\/.*)?$/.exec(url.pathname.slice((BASE + 'vm/').length));
   return match ? { session: match[1], port: Number(match[2]), path: (match[3] || '/') + url.search } : null;
 }
 const vmUrl = (route, path) => BASE + 'vm/' + route.session + '-' + route.port + path;
@@ -30,7 +30,7 @@ self.addEventListener('activate', event => { event.waitUntil(Promise.all([self.c
 self.addEventListener('message', event => {
   if (event.data?.kind === 'tabpilot-route' && event.source?.id) {
     const old = routes.get(event.source.id);
-    if (event.ports[0]) { old?.channel?.close(); event.ports[0].postMessage({ kind: 'tabpilot-connected', version: 5 }); }
+    if (event.ports[0]) { old?.channel?.close(); event.ports[0].postMessage({ kind: 'tabpilot-connected', version: 6 }); }
     routes.set(event.source.id, { session: event.data.session, port: event.data.port, channel: event.ports[0] || old?.channel, seen: Date.now() });
     for (const resolve of waiters.get(event.source.id) || []) resolve(routes.get(event.source.id));
     for (const [id, value] of routes) if (value.seen && Date.now() - value.seen > 60000) { value.channel?.close(); routes.delete(id); }
@@ -106,7 +106,7 @@ async function proxy(request, route, client) {
             const bytes = new Uint8Array(size); let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
             const text = new TextDecoder().decode(bytes).replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, '');
-            const injection = '<meta name="referrer" content="same-origin"><script src="' + BASE + 'bridge.js?v=5"></script>';
+            const injection = '<meta name="referrer" content="same-origin"><script src="' + BASE + 'bridge.js?v=6"></script>';
             const output = /<head\b[^>]*>/i.test(text) ? text.replace(/<head\b[^>]*>/i, match => match + injection) : injection + text;
             settled = true; resolve(new Response(output, response));
           } else stream?.close();

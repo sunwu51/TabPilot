@@ -1,10 +1,10 @@
 /* global chrome */
-import { isPagesSender, pagesLaunchUrl, PAGES_SESSION_KEY, PAGES_SESSION_MS } from '../../sandbox/pagesProtocol';
+import { createPagesSession, isPagesSender, pagesLaunchUrl, PAGES_SESSION_KEY } from '../../sandbox/pagesProtocol';
 
 export async function getPagesPreview(port, path = '/') {
   let session = (await chrome.storage.session.get(PAGES_SESSION_KEY))[PAGES_SESSION_KEY];
-  if (!session || session.expiresAt <= Date.now()) {
-    session = { id: crypto.randomUUID(), token: crypto.randomUUID() + crypto.randomUUID(), expiresAt: Date.now() + PAGES_SESSION_MS };
+  if (!session || !/^[A-Za-z0-9_-]{11}$/.test(session.id) || !/^[A-Za-z0-9_-]{22}$/.test(session.token) || session.expiresAt <= Date.now()) {
+    session = createPagesSession();
     await chrome.storage.session.set({ [PAGES_SESSION_KEY]: session });
   }
   return { url: pagesLaunchUrl(chrome.runtime.id, session, port, path) };
