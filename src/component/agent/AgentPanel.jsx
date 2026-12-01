@@ -3429,7 +3429,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const activeToolNames = getActiveToolNamesForSession(targetSessionId, config);
-    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
+    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
     const runMcpTools = scheduledRunId && scheduledJobRef.current?.allowDangerousTools !== true ? combinedMcpTools.filter(tool => !tool._dangerous) : combinedMcpTools;
     const agentHooks = await loadAgentHooks();
     const abort = streamChat({ ...config, ...(requestData.request || {}) }, requestMessages, {
@@ -3566,7 +3566,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               let permissionDenied = false;
               const resolvedToolCall = { ...toolCall, args };
               if (scheduledRunId) {
-                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent"];
+                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file"];
                 if (blocked.includes(toolCall.name)) return { error: "Interactive tools are unavailable during scheduled runs", code: "UNATTENDED_TOOL_BLOCKED" };
                 const dangerous = getDangerousToolMeta(resolvedToolCall);
                 if (dangerous && scheduledJobRef.current?.allowDangerousTools !== true) return { error: "This scheduled job does not allow dangerous tools", code: "UNATTENDED_TOOL_BLOCKED" };

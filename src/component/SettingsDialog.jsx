@@ -209,7 +209,10 @@ function SettingsDialogBody() {
   }, []);
 
   useEffect(() => {
-    const handleMessage = async (message) => {
+    // An async listener returns a Promise even for unrelated messages. Chrome
+    // treats its resolved undefined as a response and races the actual handler
+    // (including sandbox manager/host requests from other extension pages).
+    const handleMessage = (message) => {
       if (message?.type !== "openai_subscription_oauth_completed") return;
       setOpenAiLoginPending(false);
       if (message.success === false) {
@@ -1506,6 +1509,13 @@ function SettingsDialogBody() {
                 高级用法
               </Button>
             </div>
+          </Details>
+        </Card>
+
+        <Card className="settings-card">
+          <Details className="settings-details" titleClassName="settings-details-title" title={tr("Linux 沙盒", "Linux sandbox")} stack>
+            <p className="settings-api-url-hint">{tr("本地 Linux（Alpine / Debian）、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。", "Local Linux (Alpine / Debian) with a persistent disk and shared terminal. Disabled by default; enable and manage it in a separate page.")}</p>
+            <Button onPress={() => chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") })}>{tr("打开 Linux 沙盒 / Webshell", "Open Linux sandbox / Webshell")}</Button>
           </Details>
         </Card>
 

@@ -1,0 +1,8 @@
+<!doctype html><meta charset="utf-8"><script>
+addEventListener('message', function load(event) {
+  if (event.source !== parent || event.data?.type !== 'sandbox-document' || typeof event.data.html !== 'string') return;
+  removeEventListener('message', load);
+  document.open(); document.write(event.data.html); document.close();
+});
+parent.postMessage({ type: 'sandbox-preview-ready' }, '*');
+</script>

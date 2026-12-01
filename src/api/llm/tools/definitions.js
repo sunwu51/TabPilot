@@ -87,7 +87,8 @@ export const BUILTIN_TOOL_GROUPS = {
   memory: "Local long-term memories recalled across conversations",
   schedule: "Scheduled tasks and reminders",
   images: "Image generation and editing",
-  postdog: "HTTP request management"
+  postdog: "HTTP request management",
+  sandbox: "Local Linux shell (Alpine or Debian) and persistent files (enable Linux sandbox in settings first)"
 };
 
 const CODE_MODE_TAB_OUTPUT_GUIDE =
@@ -288,6 +289,30 @@ export function isPostdogToolName(toolName) {
 // ==================== Tool Definitions ====================
 
 export const TOOLS = [
+  {
+    name: "sandbox_exec",
+    description: "Execute a shell command in the local persistent Linux sandbox (user-selected Alpine or Debian). Requires sandbox enabled in settings. No approval is needed. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Guest localhost is NOT the user machine localhost. To expose a guest HTTP/WebSocket service, keep it running in the background and give the user previewUrlTemplate from the result, replacing PORT with the listening port. The previewUrl is a top-level HTTPS GitHub Pages view bridged to the local extension. Use listeningPorts[].previewUrl directly. For previewUrlTemplate replace port=PORT with the port and set its encoded path parameter to the guest path/query. Links include private session capabilities; do not publish them. This works only in the browser with this extension installed and is not a public Internet tunnel. GitHub only serves static preview code; guest traffic stays in the browser. localPreviewUrl provides the iframe fallback. The preview page proxies HTTP and WebSocket and keeps the VM awake while open. Results include listeningPorts with ready-to-use previewUrl values for currently detected listeners, plus requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
+    schema: {
+      type: "object",
+      properties: {
+        command: { type: "string", description: "Command executed by /bin/sh -lc." },
+        cwd: { type: "string", description: "Absolute Linux working directory." },
+        user: { type: "string", description: "Linux username; defaults to root." },
+        timeoutMs: { type: "integer", minimum: 100, maximum: 600000, description: "Execution timeout excluding boot, default 60000 ms. Timeout kills the guest process." }
+      },
+      required: ["command"]
+    }
+  },
+  {
+    name: "sandbox_read_file",
+    description: "Read a regular file up to 1 MiB inside the local Linux sandbox. Requires sandbox enabled. No approval is needed. Use base64 for binary files. These paths are separate from browser VFS and the host filesystem.",
+    schema: { type: "object", properties: { path: { type: "string", description: "Absolute Linux path." }, encoding: { type: "string", enum: ["utf8", "base64"], description: "Defaults to utf8." } }, required: ["path"] }
+  },
+  {
+    name: "sandbox_write_file",
+    description: "Write or overwrite a file up to 1 MiB inside the local persistent Linux sandbox. Requires sandbox enabled. No approval is needed. Parent directory must exist. Use base64 for binary content.",
+    schema: { type: "object", properties: { path: { type: "string", description: "Absolute Linux path." }, content: { type: "string" }, encoding: { type: "string", enum: ["utf8", "base64"], description: "Defaults to utf8." } }, required: ["path", "content"] }
+  },
 
   {
     name: "tool_list_group",
@@ -1551,6 +1576,7 @@ export function getBuiltinToolGroup(toolName) {
   if (name.startsWith("history_")) return "history";
   if (name.startsWith("download")) return "downloads";
   if (name.startsWith("postdog_")) return "postdog";
+  if (name.startsWith("sandbox_")) return "sandbox";
   if (IMAGE_TOOL_NAMES.has(name)) return "images";
   if (name.startsWith("memory_")) return "memory";
   if (name === "schedule_agent" || name === "list_scheduled" || name === "cancel_scheduled" || name === "clear_completed_scheduled" || name === "get_current_time" || name === "sleep") return "schedule";

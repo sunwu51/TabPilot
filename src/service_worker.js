@@ -1,4 +1,6 @@
 import { registerBackgroundRequestHandler } from "./api/background/requests";
+import { registerSandboxBackground } from "./api/sandbox/background";
+registerSandboxBackground();
 import { createAgentJob, serializeAgentJob, finishAgentJob } from "./api/agent/scheduleJobs";
 /* global chrome */
 import { readSubscriptionUsage } from "./api/llm/providers/openai-subscription-usage";
