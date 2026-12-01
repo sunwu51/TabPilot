@@ -1,6 +1,5 @@
-/* global clients */
 const BASE = new URL('.', self.location.href).pathname;
-const CACHE = 'tabpilot-preview-v1';
+const CACHE = 'tabpilot-preview-v2';
 const STATIC = ['index.html', 'bridge.js', 'launcher.js', 'style.css'].map(name => BASE + name);
 const routes = new Map();
 function parse(value) {
@@ -11,9 +10,14 @@ function parse(value) {
 }
 const vmUrl = (route, path) => BASE + 'vm/' + route.session + '-' + route.port + path;
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(STATIC)).then(() => self.skipWaiting())); });
-self.addEventListener('activate', event => { event.waitUntil(Promise.all([clients.claim(), caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('tabpilot-preview-') && key !== CACHE).map(key => caches.delete(key))))])); });
+self.addEventListener('activate', event => { event.waitUntil(Promise.all([self.clients.claim(), caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith('tabpilot-preview-') && key !== CACHE).map(key => caches.delete(key))))])); });
 self.addEventListener('message', event => {
-  if (event.data?.kind === 'tabpilot-route' && event.source?.id) routes.set(event.source.id, { session: event.data.session, port: event.data.port });
+  if (event.data?.kind === 'tabpilot-route' && event.source?.id) {
+    const old = routes.get(event.source.id);
+    if (event.ports[0]) old?.channel?.close();
+    routes.set(event.source.id, { session: event.data.session, port: event.data.port, channel: event.ports[0] || old?.channel, seen: Date.now() });
+    for (const [id, value] of routes) if (value.seen && Date.now() - value.seen > 60000) { value.channel?.close(); routes.delete(id); }
+  }
 });
 self.addEventListener('fetch', event => {
   const url = new URL(event.request.url);
@@ -25,16 +29,17 @@ self.addEventListener('fetch', event => {
 });
 async function handle(event) {
   let route = parse(event.request.url);
-  const source = event.clientId && await clients.get(event.clientId);
-  const context = source && (parse(source.url) || routes.get(source.id));
+  const source = routes.get(event.clientId);
+  const context = source || (event.request.referrer && parse(event.request.referrer));
   if (!route && context) {
     const url = new URL(event.request.url);
     route = { ...context, path: url.pathname + url.search };
     if (event.request.mode === 'navigate') return Response.redirect(vmUrl(route, route.path), 307);
   }
   if (!route) return fetch(event.request);
-  const candidates = await clients.matchAll({ type: 'window', includeUncontrolled: true });
-  const client = [source, ...candidates].find(item => item && (parse(item.url)?.session === route.session || routes.get(item.id)?.session === route.session));
+  // Do not await clients.get/matchAll here: during navigation Chrome can wait
+  // for document load, while that document is waiting for these very assets.
+  const client = [source, ...[...routes.values()].reverse()].find(item => item?.channel && item.session === route.session);
   if (!client) return new Response('Preview disconnected. Reopen the link from TabPilot.', { status: 503 });
   if (event.resultingClientId) routes.set(event.resultingClientId, route);
   try { return await proxy(event.request, route, client); }
@@ -57,7 +62,7 @@ async function proxy(request, route, client) {
         if (data.kind === 'head') {
           clearTimeout(timer);
           const headers = new Headers(data.headers);
-          headers.set('Cache-Control', 'no-store'); headers.set('Referrer-Policy', 'no-referrer');
+          headers.set('Cache-Control', 'no-store'); headers.set('Referrer-Policy', 'same-origin');
           const location = headers.get('location');
           if (location) {
             const target = new URL(location, 'http://localhost:' + route.port + route.path);
@@ -80,7 +85,7 @@ async function proxy(request, route, client) {
             const bytes = new Uint8Array(size); let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
             const text = new TextDecoder().decode(bytes).replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, '');
-            const injection = '<meta name="referrer" content="no-referrer"><script src="' + BASE + 'bridge.js"></script>';
+            const injection = '<meta name="referrer" content="same-origin"><script src="' + BASE + 'bridge.js"></script>';
             const output = /<head\b[^>]*>/i.test(text) ? text.replace(/<head\b[^>]*>/i, match => match + injection) : injection + text;
             settled = true; resolve(new Response(output, response));
           } else stream?.close();
@@ -88,6 +93,6 @@ async function proxy(request, route, client) {
         }
       } catch (error) { finish(error); }
     };
-    client.postMessage({ kind: 'tabpilot-http', id, ...route, method: request.method, headers: [...request.headers], body }, [channel.port2, ...(body ? [body] : [])]);
+    client.channel.postMessage({ kind: 'tabpilot-http', id, ...route, method: request.method, headers: [...request.headers], body }, [channel.port2, ...(body ? [body] : [])]);
   });
 }

@@ -53,7 +53,7 @@
     send({ kind: 'hello', session: config.session, token: config.token });
   } catch (error) { fail(error); }
 
-  navigator.serviceWorker.addEventListener('message', event => {
+  const onHttp = event => {
     const { data } = event;
     if (data?.kind !== 'tabpilot-http' || data.session !== config.session || !event.ports[0]) return;
     const channel = event.ports[0];
@@ -63,8 +63,17 @@
     };
     void ready.then(() => send({ kind: 'http', id: data.id, port: data.port, path: data.path, method: data.method, headers: data.headers, body: data.body ? encode(new Uint8Array(data.body)) : undefined }))
       .catch(error => { channel.postMessage({ kind: 'error', error: error.message }); waiting.delete(data.id); channel.close(); });
-  });
-  navigator.serviceWorker.controller?.postMessage({ kind: 'tabpilot-route', session: config.session, port: portNumber });
+  };
+  let workerChannel;
+  function registerWorker() {
+    if (!navigator.serviceWorker.controller) return;
+    workerChannel?.close();
+    const channel = new MessageChannel();
+    workerChannel = channel.port1; workerChannel.onmessage = onHttp;
+    navigator.serviceWorker.controller.postMessage({ kind: 'tabpilot-route', session: config.session, port: portNumber }, [channel.port2]);
+  }
+  registerWorker();
+  navigator.serviceWorker.addEventListener('controllerchange', registerWorker);
 
   // Rewrite guest loopback URLs while leaving browser fetch/XHR semantics intact.
   function mapHttp(value) {
@@ -142,7 +151,7 @@
     document.addEventListener('submit', event => { event.target.action = mapNavigation(event.target.action); }, true);
     for (const name of ['pushState', 'replaceState']) { const native = history[name].bind(history); history[name] = (state, unused, url) => native(state, unused, url == null ? url : mapNavigation(url)); }
   }
-  const heartbeat = setInterval(() => { try { send({ kind: 'ping' }); } catch { /* Disconnected. */ } }, 20000);
+  const heartbeat = setInterval(() => { registerWorker(); try { send({ kind: 'ping' }); } catch { /* Disconnected. */ } }, 20000);
   addEventListener('pagehide', () => { stopped = true; clearInterval(heartbeat); connection?.disconnect(); });
   void api;
 })();
