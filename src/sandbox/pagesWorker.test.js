@@ -11,6 +11,7 @@ it('serves navigation and root assets through a registered channel without waiti
   const channel = new MessageChannel();
   const uris = [];
   channel.port1.onmessage = ({ data, ports }) => {
+    if (data.kind !== 'tabpilot-http') return;
     uris.push(data.path);
     const reply = ports[0];
     const html = data.path === '/';
