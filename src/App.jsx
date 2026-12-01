@@ -71,7 +71,7 @@ function AppContent() {
   }
 
   const tabs = [
-    <TabsItem key="tab-mgr" title={t("tabManagement")}>
+    <TabsItem key="tab-mgr" title={t("tabManagement")} className="tab-manager-panel">
       <div className="p-1 relative flex flex-col gap-2">
         <Search />
         <StickyBoard />

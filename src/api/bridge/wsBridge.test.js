@@ -9,6 +9,9 @@ vi.mock("../llm", () => ({
     { name: "plan_update_for_session" },
     { name: "tool_list_group" },
     { name: "tool_enable" },
+    { name: "sandbox_exec" },
+    { name: "sandbox_read_file" },
+    { name: "sandbox_write_file" },
     { name: "image_gen" },
     { name: "image_edit" },
     { name: "tab_list" }

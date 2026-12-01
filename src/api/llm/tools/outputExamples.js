@@ -6,6 +6,9 @@ const windowSnapshot = { id: 1, focused: true, current: true, type: "normal", st
 const download = { id: 12, url: "https://example.com/report.pdf", finalUrl: "https://example.com/report.pdf", filename: "C:\\Downloads\\report.pdf", state: "complete", mime: "application/pdf", totalBytes: 2048, bytesReceived: 2048, paused: false, exists: true };
 
 export const BUILTIN_TOOL_OUTPUT_EXAMPLES = {
+  sandbox_exec: { stdout: "Linux unkernel aarch64\n", stderr: "", exitCode: 0, signal: null, requestId: "sandbox_task_1" },
+  sandbox_read_file: { path: "/root/hello.txt", encoding: "utf8", content: "Hello", bytes: 5, requestId: "sandbox_task_2" },
+  sandbox_write_file: { path: "/root/hello.txt", bytes: 5, success: true, requestId: "sandbox_task_3" },
   schedule_agent: { success: true, scheduleId: "sched_example", kind: "agent", allowDangerousTools: false },
   tab_list: { capturedAt, count: 1, tabs: [tab] },
   tab_extract: { url: tab.url, title: tab.title, content: "Example page content", tabId: tab.id, windowId: 1, groupId: null, splitViewId: null, lastAccessed: tab.lastAccessed, lastAccessedIso: tab.lastAccessedIso },
