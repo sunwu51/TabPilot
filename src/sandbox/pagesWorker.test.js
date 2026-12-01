@@ -25,7 +25,11 @@ it('serves navigation and root assets through a registered channel without waiti
   const html = await (await response).text();
   expect(html).toContain('bridge.js');
   expect(html.indexOf('bridge.js')).toBeLessThan(html.indexOf('<title>'));
-  handlers.fetch({ request: new Request('https://sunwu51.github.io/dep.js'), clientId: 'launcher', respondWith: value => { response = value; } });
+  handlers.fetch({ request: new Request('https://sunwu51.github.io/dep.js'), clientId: 'document', respondWith: value => { response = value; } });
+  let completed = false; void response.then(() => { completed = true; });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  expect(completed).toBe(false);
+  handlers.message({ source: { id: 'document' }, data: { kind: 'tabpilot-route', session, port: 8080 }, ports: [channel.port2] });
   expect(await (await response).text()).toBe('export const x=1');
   expect(uris).toEqual(['/', '/dep.js']);
   channel.port1.close(); channel.port2.close();

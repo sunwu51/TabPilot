@@ -15,5 +15,5 @@ export function isPagesSender(sender) {
 export function pagesLaunchUrl(extensionId, session, port, path = '/') {
   if (port !== 'PORT') guestAddress(port, path);
   const hash = new URLSearchParams({ extension: extensionId, session: session.id, token: session.token, port: String(port), path });
-  return PAGES_PREVIEW_URL + '?v=4#' + hash.toString();
+  return PAGES_PREVIEW_URL + '?v=5#' + hash.toString();
 }
