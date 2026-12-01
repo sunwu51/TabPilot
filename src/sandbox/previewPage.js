@@ -1,7 +1,7 @@
 import { preparePreviewDocument } from './previewResources';
 /* global chrome */
 import { sandboxRequest } from '../api/sandbox/client';
-import { guestAddress } from './previewProtocol';
+import { guestAddress, parsePreviewLocation, previewRoute } from './previewProtocol';
 
 const frame = document.getElementById('guest');
 const channels = new Set();
@@ -41,9 +41,9 @@ window.addEventListener('message', event => {
 });
 
 async function start() {
-  const query = new URLSearchParams(location.search);
-  port = Number(query.get('port'));
-  const target = guestAddress(port, query.get('path') || '/');
+  const route = parsePreviewLocation(location);
+  port = route.port;
+  const target = guestAddress(port, route.path);
   ({ token } = await sandboxRequest('preview', { port }));
   lease = chrome.runtime.connect({ name: 'sandbox-preview-lease' });
   lease.onDisconnect.addListener(() => { document.getElementById('status').textContent = 'Sandbox disconnected / 沙盒已断开，请刷新'; });
@@ -60,9 +60,16 @@ async function loadDocument(path) {
   html = await preparePreviewDocument(source, currentPath, port, guestPath => fetch(chrome.runtime.getURL('sandbox-ports/' + token + guestPath)), token);
   for (const channel of channels) channel.disconnect();
   frame.src = chrome.runtime.getURL('sandbox-ports/index.html?document=' + crypto.randomUUID());
-  history.replaceState(null, '', '?port=' + port + '&path=' + encodeURIComponent(currentPath));
+  history.replaceState(null, '', location.pathname + previewRoute(port, currentPath));
   document.getElementById('status').textContent = '';
 }
 
 start().catch(error => { document.getElementById('status').textContent = error.message; });
+window.addEventListener('hashchange', () => {
+  try {
+    const route = parsePreviewLocation(location);
+    if (route.port !== port) { location.reload(); return; }
+    loadDocument(route.path).catch(error => { document.getElementById('status').textContent = error.message; });
+  } catch (error) { document.getElementById('status').textContent = error.message; }
+});
 window.addEventListener('pagehide', () => { lease?.disconnect(); for (const channel of channels) channel.disconnect(); });

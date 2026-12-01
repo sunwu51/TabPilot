@@ -54,6 +54,7 @@ async function handleRequest(message) {
   if (message.action === 'status') {
     return { settings, ...(exists ? await hostRequest('status') : { state: 'stopped', tasks: [], activeTasks: 0, terminals: 0 }) };
   }
+  if (message.action === 'ports') return exists ? hostRequest('ports') : { ports: [] };
   if (message.action === 'save_settings') {
     const next = normalizeSandboxSettings(message.settings);
     if (exists && JSON.stringify(next) !== JSON.stringify(settings)) {

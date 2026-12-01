@@ -19,6 +19,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     switch (message.action) {
       case 'http': return guestHttp(host, message);
       case 'configure': return host.configure(message.settings);
+      case 'ports': return host.scanPorts();
       case 'status': return host.status();
       case 'submit': return host.submit(message.operation, message.args, message.requestId);
       case 'task': return host.getTask(message.requestId);

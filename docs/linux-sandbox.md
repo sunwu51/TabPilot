@@ -14,7 +14,9 @@
 
 ### HTTP / WebSocket 端口预览
 
-在 Webshell 输入沙盒内服务监听的端口并打开预览，或使用 `sandbox_exec` 返回的 `previewUrlTemplate`，把 `PORT` 替换为监听端口：`chrome-extension://<扩展 ID>/sandbox-preview.html?port=8080&path=/`。Agent 工具说明明确告知：来宾 `localhost` 不是用户机器的 `localhost`，必须给用户这个特殊地址。此地址只在安装了扩展的浏览器中有效。
+Webshell 的「端口与服务」每 4 秒读取运行中沙盒的 `/proc/net/tcp` 和 `/proc/net/tcp6`，合并 IPv4 / IPv6 监听端口并显示地址。可以直接打开或复制预览链接，也可以折叠展开手动添加端口；手动保存的端口会保留。扫描不启动沙盒，也不重置闲置计时。SSH、数据库等 TCP 服务仅显示监听状态，预览用于 HTTP / WebSocket。
+
+也可使用 `sandbox_exec` 返回的 `previewUrlTemplate`，把 `PORT` 替换为监听端口：`chrome-extension://<扩展 ID>/sandbox-preview.html#/8080/`。路径和查询参数直接写在端口后，例如 `#/8080/api/users?page=2` 转发为 `GET /api/users?page=2`，端口前缀不会进入服务器的 request URI。旧的 `?port=8080&path=/` 链接仍可打开并自动转为新格式。Agent 工具说明明确告知：来宾 `localhost` 不是用户机器的 `localhost`，必须给用户这个特殊地址。此地址只在安装了扩展的浏览器中有效。
 
 扩展 Service Worker 将 HTTP 请求转交给 offscreen 中的 `vm.fetch`，WebSocket 使用 `vm.connect` 实现 RFC6455 握手和帧转发。Chrome 的扩展 Service Worker 无法控制无来源权限的沙盒文档，因此预览容器会装入静态资源，页面的 fetch、异步 XHR 和 WebSocket 通过 MessageChannel 转发。来宾内容始终运行在 manifest 声明的沙盒页面及不含 allow-same-origin 的 iframe 内，不能访问 `chrome.runtime`，也不能调用执行命令或读写文件接口。
 

@@ -1,3 +1,4 @@
+import { parseListeningPorts } from './listeningPorts';
 import {
   SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISK, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS,
   SANDBOX_MAX_FILE_BYTES, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
@@ -40,6 +41,20 @@ export class SandboxController {
   taskInfo(task, includeResult = true) {
     const { requestId, operation, state, startedAt, finishedAt, error, code, result } = task;
     return { requestId, operation, state, startedAt, finishedAt, error, code, ...(includeResult ? { result } : {}) };
+  }
+
+  async scanPorts() {
+    // A monitoring poll must not boot or keep an otherwise idle VM awake.
+    if (!this.vm || this.state !== 'running' || this.stopping) return { ports: [] };
+    if (!this.portScan) {
+      const vm = this.vm;
+      this.portScan = (async () => {
+        const result = await vm.exec('/bin/sh', ['-c', 'cat /proc/net/tcp; echo @ipv6; cat /proc/net/tcp6 2>/dev/null || true'], { user: 'root', timeout: 3000, maxBuffer: 256 * 1024 });
+        if (this.vm !== vm || this.stopping) return { ports: [] };
+        return { ports: parseListeningPorts(result.stdout) };
+      })().finally(() => { this.portScan = null; });
+    }
+    return this.portScan;
   }
 
   async acquireDiskLock() {

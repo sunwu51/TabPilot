@@ -1,5 +1,7 @@
+import PortsPanel from './PortsPanel';
 /* global chrome */
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+/* eslint-disable react-refresh/only-export-components -- Standalone extension page entry point. */
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -19,7 +21,6 @@ function App() {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [supported, setSupported] = useState(true);
-  const [previewPort, setPreviewPort] = useState('8080');
   const [resetConfirm, setResetConfirm] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const terminalEl = useRef();
@@ -112,11 +113,11 @@ function App() {
     {error && <div className="sandbox-alert" role="alert">{error}</div>}
     {status.error && status.error !== error && <div className="sandbox-alert" role="alert">{status.error}</div>}
     {notice && <div className="sandbox-notice" role="status">{notice}</div>}
-    <div className="sandbox-layout"><section className="sandbox-terminal-card" aria-label={L('Linux 终端', 'Linux terminal')}>
+    <div className="sandbox-layout"><div className="sandbox-workspace"><section className="sandbox-terminal-card" aria-label={L('Linux 终端', 'Linux terminal')}>
       <div className="sandbox-terminal-toolbar"><span>root@tabpilot <span className="sandbox-dim">{L("· 共享终端", "\u00b7 Shared terminal")}</span></span><div><button onClick={() => action(connect)} disabled={busy || !status.settings?.enabled || !supported}>{L("打开 / 重连终端", "Open / reconnect terminal")}</button><button onClick={shutdown} disabled={busy || ['stopped', 'loading'].includes(status.state)}>{L("同步并关机", "Sync and shut down")}</button></div></div>
       <div className="sandbox-terminal" ref={terminalEl} />
       <footer>{status.state === 'booting' ? `${L('开机中', 'Booting')} · ${status.progress?.stage || L("加载内核与磁盘", "Loading kernel and disk")}` : L("关闭本页后命令继续；重新打开可连接同一终端。无连接且无任务闲置 10 分钟后自动关机。", "Commands continue after this page closes. Reopen to reconnect. Shuts down after 10 idle minutes without activity.")}</footer>
-    </section><aside className="sandbox-sidebar">
+    </section><PortsPanel running={status.state === 'running'} enabled={!!status.settings?.enabled} /></div><aside className="sandbox-sidebar">
       <section className="sandbox-card"><h2>{L("沙盒设置", "Sandbox settings")}</h2><label className="sandbox-check"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} disabled={busy || !supported} />{L("启用 Linux 沙盒", "Enable Linux sandbox")}</label><p className="sandbox-muted">{L("Alpine · 单核 · 256 MB 内存 · 2 GB 数据盘", "Alpine \u00b7 1 CPU \u00b7 256 MB memory \u00b7 2 GB disk")}</p>
         <label className="sandbox-check"><input type="checkbox" checked={settings.networkEnabled} onChange={e => setSettings({ ...settings, networkEnabled: e.target.checked })} disabled={busy} />{L("允许沙盒访问网络", "Allow network access")}</label>
         <label className="sandbox-field">{L('Wisp 服务器', 'Wisp server')}<select value={wispPreset} onChange={e => setWispPreset(e.target.value)} disabled={busy}><option value="mercury">Mercury Workshop ({L('公开', 'public')})</option><option value="anura">Anura ({L('公开', 'public')})</option><option value="custom">{L('自定义服务器', 'Custom server')}</option></select></label>
@@ -127,7 +128,7 @@ function App() {
       <section className="sandbox-card"><h2>{L("数据与运行", "Data and runtime")}</h2><p className="sandbox-muted">{L("已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。", "Synced files survive browser restarts. Abrupt shutdown may lose unsynced writes. Manual shutdown cancels running commands.")}</p><p className="sandbox-muted">{L("Agent 调用沙盒工具无需审批。暂不支持外部 MCP 和定时任务。", "Agent tools run without approval inside the sandbox. External MCP and scheduled tasks are unavailable.")}</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">{L("开源组件与许可 ↗", "Open source and licenses \u2197")}</a>
         {resetConfirm ? <div className="sandbox-reset"><p>{L("永久删除整个 Linux 磁盘和所有软件、文件？保存在沙盒中的 Skills 也会消失。", "Permanently delete the Linux disk, installed packages, files and any Skills stored in the sandbox?")}</p><button className="sandbox-danger" onClick={reset} disabled={busy}>{L("确认清空全部数据", "Delete all sandbox data")}</button><button onClick={() => setResetConfirm(false)}>{L("取消", "Cancel")}</button></div> : <button className="sandbox-danger" onClick={() => setResetConfirm(true)} disabled={busy}>{L("恢复出厂设置…", "Factory reset\u2026")}</button>}
       </section>
-      <section className="sandbox-card"><h2>{L('端口预览', 'Port preview')}</h2><label className="sandbox-field">{L('沙盒监听端口', 'Guest listening port')}<input type="number" min="1" max="65535" value={previewPort} onChange={e => setPreviewPort(e.target.value)} /></label><button disabled={!status.settings?.enabled || !Number.isInteger(Number(previewPort)) || Number(previewPort) < 1 || Number(previewPort) > 65535} onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('sandbox-preview.html?port=' + Number(previewPort) + '&path=/') })}>{L('打开 HTTP / WebSocket 预览', 'Open HTTP / WebSocket preview')}</button><p className="sandbox-muted">{L('沙盒的 localhost 不是本机。通过此预览地址访问服务；预览页打开期间沙盒保持唤醒。', 'Guest localhost differs from your machine. Use this preview URL to access services. An open preview keeps the sandbox awake.')}</p></section>
+
     </aside></div>
     <section className="sandbox-card sandbox-tasks"><h2>{L('最近的 Agent 任务', 'Recent Agent tasks')} <span className="sandbox-muted">{status.activeTasks || 0} {L('个运行中', 'running')}</span></h2><p className="sandbox-muted">{L("最近 20 个任务的结果保留到关机。页面关闭后可在这里找回执行结果。", "Results for the last 20 tasks are kept until shutdown. Find them here after reopening the page.")}</p>
       {!status.tasks?.length && <p className="sandbox-empty">{L("暂无任务。启用后可让助手使用 sandbox 工具执行命令。", "No tasks yet. Enable the sandbox and ask the assistant to use its tools.")}</p>}

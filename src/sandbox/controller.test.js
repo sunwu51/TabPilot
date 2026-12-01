@@ -118,3 +118,21 @@ it('keeps preview connections awake and closes them on manual shutdown', async (
   expect(lease.abort).toHaveBeenCalled();
   expect(host.previews.size).toBe(0);
 });
+
+it('does not wake or refresh idle activity while scanning ports', async () => {
+  const { host, vm, advance, onIdle } = fixture();
+  expect(await host.scanPorts()).toEqual({ ports: [] });
+  expect(host.boot).not.toHaveBeenCalled();
+  host.vm = vm;
+  host.state = 'running';
+  vm.exec.mockResolvedValue({ stdout: '0: 0100007F:1F90 00000000:0000 0A\n', exitCode: 0 });
+  const previousActivity = host.lastActivity;
+  const [first, second] = await Promise.all([host.scanPorts(), host.scanPorts()]);
+  expect(first.ports[0].port).toBe(8080);
+  expect(second).toEqual(first);
+  expect(vm.exec).toHaveBeenCalledTimes(1);
+  expect(host.lastActivity).toBe(previousActivity);
+  advance(SANDBOX_IDLE_MS + 1);
+  await host.checkIdle();
+  expect(onIdle).toHaveBeenCalled();
+});
