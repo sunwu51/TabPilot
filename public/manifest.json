@@ -48,7 +48,8 @@
   "sandbox": {
     "pages": [
       "playground.html",
-      "webide.html"
+      "webide.html",
+      "sandbox-ports/index.html"
     ]
   },
   "content_security_policy": {

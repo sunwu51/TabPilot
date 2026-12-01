@@ -105,3 +105,16 @@ describe('sandbox task ownership and durability', () => {
     expect(() => host.submit('exec', { command: 'true' }, 'disabled')).toThrow('disabled');
   });
 });
+
+it('keeps preview connections awake and closes them on manual shutdown', async () => {
+  const { host, advance, onIdle } = fixture();
+  const lease = { abort: vi.fn() };
+  host.previews.add(lease);
+  advance(SANDBOX_IDLE_MS + 1);
+  await host.checkIdle();
+  expect(onIdle).not.toHaveBeenCalled();
+  expect(await host.shutdown({ idle: true })).toEqual({ busy: true });
+  await host.shutdown();
+  expect(lease.abort).toHaveBeenCalled();
+  expect(host.previews.size).toBe(0);
+});

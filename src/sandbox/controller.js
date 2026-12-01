@@ -15,6 +15,7 @@ export class SandboxController {
     this.state = 'stopped';
     this.tasks = new Map();
     this.ports = new Set();
+    this.previews = new Set();
     this.lastActivity = now();
     this.terminalHistory = '';
     this.progress = null;
@@ -30,7 +31,7 @@ export class SandboxController {
   status() {
     return {
       state: this.state, error: this.error, progress: this.progress,
-      activeTasks: this.activeTasks().length, terminals: this.ports.size,
+      activeTasks: this.activeTasks().length, terminals: this.ports.size, previews: this.previews.size,
       memoryMiB: 256, diskLimitBytes: 2 * 1024 ** 3, distro: 'Alpine',
       lastActivity: this.lastActivity,
       tasks: [...this.tasks.values()].map(task => this.taskInfo(task, false))
@@ -250,13 +251,15 @@ export class SandboxController {
   }
 
   async shutdown({ idle = false, destroy = false } = {}) {
-    if (idle && (this.activeTasks().length || this.ports.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
+    if (idle && (this.activeTasks().length || this.ports.size || this.previews.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
     if (this.stopping) return this.stopping;
     this.stopping = this.performShutdown(destroy).finally(() => { this.stopping = null; });
     return this.stopping;
   }
 
   async performShutdown(destroy) {
+    for (const lease of this.previews) lease.abort();
+    this.previews.clear();
     this.state = 'stopping';
     for (const task of this.activeTasks()) task.abort.abort();
     if (this.booting) { this.bootAbort.abort(); await this.booting.catch(() => {}); }
@@ -284,6 +287,6 @@ export class SandboxController {
   }
 
   async checkIdle() {
-    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.ports.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
+    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.ports.size && !this.previews.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
   }
 }

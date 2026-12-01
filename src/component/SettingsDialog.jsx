@@ -987,11 +987,6 @@ function SettingsDialogBody() {
       localizedRootRef(node);
     }} key={formKey} className="settings-dialog-body">
       <div className="settings-dialog-scroll">
-        <Card className="settings-card">
-          <div className="settings-card-title">Linux 沙盒</div>
-          <p className="settings-api-url-hint">本地 Alpine Linux、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。</p>
-          <Button onPress={() => chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") })}>打开 Linux 沙盒 / Webshell</Button>
-        </Card>
         <Card
           className="settings-card" stack
           expandLabel={tr("更多设置", "More settings")}
@@ -1511,6 +1506,13 @@ function SettingsDialogBody() {
                 高级用法
               </Button>
             </div>
+          </Details>
+        </Card>
+
+        <Card className="settings-card">
+          <Details className="settings-details" titleClassName="settings-details-title" title={tr("Linux 沙盒", "Linux sandbox")} stack>
+            <p className="settings-api-url-hint">{tr("本地 Alpine Linux、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。", "Local Alpine Linux with a persistent disk and shared terminal. Disabled by default; enable and manage it in a separate page.")}</p>
+            <Button onPress={() => chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") })}>{tr("打开 Linux 沙盒 / Webshell", "Open Linux sandbox / Webshell")}</Button>
           </Details>
         </Card>
 

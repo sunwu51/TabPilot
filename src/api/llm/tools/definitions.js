@@ -291,7 +291,7 @@ export function isPostdogToolName(toolName) {
 export const TOOLS = [
   {
     name: "sandbox_exec",
-    description: "Execute a shell command in the local persistent Alpine Linux sandbox. Requires sandbox enabled in settings and user approval. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Results include requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
+    description: "Execute a shell command in the local persistent Alpine Linux sandbox. Requires sandbox enabled in settings. No approval is needed. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Guest localhost is NOT the user machine localhost. To expose a guest HTTP/WebSocket service, keep it running in the background and give the user previewUrlTemplate from the result, replacing PORT with the listening port. Open that wrapper URL, never the internal sandbox-ports URL. The preview page proxies HTTP and WebSocket and keeps the VM awake while open. Results include requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
     schema: {
       type: "object",
       properties: {
@@ -305,12 +305,12 @@ export const TOOLS = [
   },
   {
     name: "sandbox_read_file",
-    description: "Read a regular file up to 1 MiB inside the local Linux sandbox. Requires sandbox enabled and approval. Use base64 for binary files. These paths are separate from browser VFS and the host filesystem.",
+    description: "Read a regular file up to 1 MiB inside the local Linux sandbox. Requires sandbox enabled. No approval is needed. Use base64 for binary files. These paths are separate from browser VFS and the host filesystem.",
     schema: { type: "object", properties: { path: { type: "string", description: "Absolute Linux path." }, encoding: { type: "string", enum: ["utf8", "base64"], description: "Defaults to utf8." } }, required: ["path"] }
   },
   {
     name: "sandbox_write_file",
-    description: "Write or overwrite a file up to 1 MiB inside the local persistent Linux sandbox. Requires sandbox enabled and approval. Parent directory must exist. Use base64 for binary content.",
+    description: "Write or overwrite a file up to 1 MiB inside the local persistent Linux sandbox. Requires sandbox enabled. No approval is needed. Parent directory must exist. Use base64 for binary content.",
     schema: { type: "object", properties: { path: { type: "string", description: "Absolute Linux path." }, content: { type: "string" }, encoding: { type: "string", enum: ["utf8", "base64"], description: "Defaults to utf8." } }, required: ["path", "content"] }
   },
 

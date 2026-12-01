@@ -30,6 +30,7 @@ export default defineConfig({
         hooks: "hooks.html",
         sandboxHost: "sandbox-host.html",
         webshell: "webshell.html",
+        sandboxPreview: "sandbox-preview.html",
         oauthComplete: "oauth-complete.html",
       },
       output: {

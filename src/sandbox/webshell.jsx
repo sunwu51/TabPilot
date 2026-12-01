@@ -7,14 +7,19 @@ import '@xterm/xterm/css/xterm.css';
 import { attachSandboxPty, sandboxRequest, sandboxStatus } from '../api/sandbox/client';
 import { SANDBOX_DEFAULT_SETTINGS } from '../api/sandbox/shared';
 import './webshell.css';
+import { LocaleProvider, useI18n, tr as L } from '../i18n';
+import { WISP_PRESETS } from '../api/sandbox/shared';
 
 function App() {
+  const { locale } = useI18n();
+  const [wispPreset, setWispPreset] = useState('mercury');
   const [settings, setSettings] = useState({ ...SANDBOX_DEFAULT_SETTINGS });
   const [status, setStatus] = useState({ state: 'loading', tasks: [] });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [supported, setSupported] = useState(true);
+  const [previewPort, setPreviewPort] = useState('8080');
   const [resetConfirm, setResetConfirm] = useState(false);
   const [selectedTask, setSelectedTask] = useState(null);
   const terminalEl = useRef();
@@ -22,13 +27,16 @@ function App() {
   const connection = useRef();
   const connecting = useRef(false);
   const mounted = useRef(true);
-  const text = { loading: '读取状态中', stopped: '已关机', booting: '正在开机', running: '运行中', stopping: '正在关机', error: '需要处理' };
+  const text = { loading: L("读取状态中", "Loading"), stopped: L("已关机", "Stopped"), booting: L("正在开机", "Booting"), running: L("运行中", "Running"), stopping: L("正在关机", "Shutting down"), error: L("需要处理", "Needs attention") };
 
   const refresh = useCallback(async (includeSettings = false) => {
     const next = await sandboxStatus();
     if (!mounted.current) return next;
     setStatus(next);
-    if (includeSettings) setSettings(next.settings);
+    if (includeSettings) {
+      setSettings(next.settings);
+      setWispPreset(Object.keys(WISP_PRESETS).find(key => WISP_PRESETS[key] === next.settings.wispUrl) || (next.settings.wispUrl ? 'custom' : 'mercury'));
+    }
     return next;
   }, []);
 
@@ -70,6 +78,8 @@ function App() {
     return () => { mounted.current = false; clearInterval(timer); observer.disconnect(); connection.current?.close(); term.dispose(); };
   }, [connect, refresh]);
 
+  useEffect(() => { document.documentElement.lang = locale; document.title = L('Linux 沙盒 · TabPilot', 'Linux sandbox · TabPilot'); }, [locale]);
+
   async function action(fn) {
     setBusy(true); setError(''); setNotice('');
     try { await fn(); await refresh(); }
@@ -78,51 +88,53 @@ function App() {
   }
 
   const save = () => action(async () => {
-    const result = await sandboxRequest('save_settings', { settings });
+    const result = await sandboxRequest('save_settings', { settings: { ...settings, wispUrl: WISP_PRESETS[wispPreset] || settings.wispUrl } });
     setSettings(result.settings);
-    setNotice('设置已保存');
+    setNotice(L("设置已保存", "Settings saved"));
     if (result.settings.enabled && supported) await connect();
   });
   const shutdown = () => action(async () => {
     connection.current?.close(); connection.current = null;
     await sandboxRequest('shutdown');
-    setNotice('已同步磁盘并关机');
+    setNotice(L("已同步磁盘并关机", "Disk synced and sandbox shut down"));
   });
   const reset = () => action(async () => {
     connection.current?.close(); connection.current = null;
     await sandboxRequest('destroy', { confirm: 'DELETE_SANDBOX_DATA' });
     setResetConfirm(false); setSelectedTask(null); terminal.current.reset();
-    setNotice('沙盒磁盘已清空，下次开机创建全新 Alpine 环境');
+    setNotice(L("沙盒磁盘已清空，下次开机创建全新 Alpine 环境", "Sandbox disk cleared. The next boot creates a fresh Alpine environment."));
   });
-  const active = status.activeTasks > 0 || status.terminals > 0 || status.state === 'booting';
+  const active = status.activeTasks > 0 || status.terminals > 0 || status.previews > 0 || status.state === 'booting';
 
   return <main className="sandbox-app">
-    <header className="sandbox-header"><div><div className="sandbox-eyebrow">TABPILOT / LOCAL LINUX</div><h1>Linux 沙盒</h1><p>一台保存在浏览器里的 Alpine Linux，供你和助手共同使用。</p></div><span className={`sandbox-badge ${status.state === 'running' ? 'is-running' : ''}`}>{text[status.state] || status.state}</span></header>
-    {!supported && <div className="sandbox-alert" role="alert">需要 Chrome / Edge 137+，并启用 WebAssembly JSPI。请升级浏览器后重试。</div>}
+    <header className="sandbox-header"><div><div className="sandbox-eyebrow">TABPILOT / LOCAL LINUX</div><h1>{L("Linux 沙盒", "Linux sandbox")}</h1><p>{L("一台保存在浏览器里的 Alpine Linux，供你和助手共同使用。", "A local Alpine Linux shared by you and your assistant.")}</p></div><span className={`sandbox-badge ${status.state === 'running' ? 'is-running' : ''}`}>{text[status.state] || status.state}</span></header>
+    {!supported && <div className="sandbox-alert" role="alert">{L("需要 Chrome / Edge 137+，并启用 WebAssembly JSPI。请升级浏览器后重试。", "Requires Chrome or Edge 137+ with WebAssembly JSPI.")}</div>}
     {error && <div className="sandbox-alert" role="alert">{error}</div>}
     {status.error && status.error !== error && <div className="sandbox-alert" role="alert">{status.error}</div>}
     {notice && <div className="sandbox-notice" role="status">{notice}</div>}
-    <div className="sandbox-layout"><section className="sandbox-terminal-card" aria-label="Linux 终端">
-      <div className="sandbox-terminal-toolbar"><span>root@tabpilot <span className="sandbox-dim">· 共享终端</span></span><div><button onClick={() => action(connect)} disabled={busy || !status.settings?.enabled || !supported}>打开 / 重连终端</button><button onClick={shutdown} disabled={busy || ['stopped', 'loading'].includes(status.state)}>同步并关机</button></div></div>
+    <div className="sandbox-layout"><section className="sandbox-terminal-card" aria-label={L('Linux 终端', 'Linux terminal')}>
+      <div className="sandbox-terminal-toolbar"><span>root@tabpilot <span className="sandbox-dim">{L("· 共享终端", "\u00b7 Shared terminal")}</span></span><div><button onClick={() => action(connect)} disabled={busy || !status.settings?.enabled || !supported}>{L("打开 / 重连终端", "Open / reconnect terminal")}</button><button onClick={shutdown} disabled={busy || ['stopped', 'loading'].includes(status.state)}>{L("同步并关机", "Sync and shut down")}</button></div></div>
       <div className="sandbox-terminal" ref={terminalEl} />
-      <footer>{status.state === 'booting' ? `开机中 · ${status.progress?.stage || '加载内核与磁盘'}` : '关闭本页后命令继续；重新打开可连接同一终端。无连接且无任务闲置 10 分钟后自动关机。'}</footer>
+      <footer>{status.state === 'booting' ? `${L('开机中', 'Booting')} · ${status.progress?.stage || L("加载内核与磁盘", "Loading kernel and disk")}` : L("关闭本页后命令继续；重新打开可连接同一终端。无连接且无任务闲置 10 分钟后自动关机。", "Commands continue after this page closes. Reopen to reconnect. Shuts down after 10 idle minutes without activity.")}</footer>
     </section><aside className="sandbox-sidebar">
-      <section className="sandbox-card"><h2>沙盒设置</h2><label className="sandbox-check"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} disabled={busy || !supported} />启用 Linux 沙盒</label><p className="sandbox-muted">Alpine · 单核 · 256 MB 内存 · 2 GB 数据盘</p>
-        <label className="sandbox-check"><input type="checkbox" checked={settings.networkEnabled} onChange={e => setSettings({ ...settings, networkEnabled: e.target.checked })} disabled={busy} />允许沙盒访问网络</label>
-        <label className="sandbox-field">Wisp 代理地址<input type="url" placeholder="wss://your-proxy.example/wisp/" value={settings.wispUrl} onChange={e => setSettings({ ...settings, wispUrl: e.target.value })} disabled={busy} /></label>
-        <p className="sandbox-muted">网络默认关闭。启用后流量经过你填写的代理，中继可见连接目标和未加密内容。安装软件需要联网。</p>
-        <button className="sandbox-primary" onClick={save} disabled={busy || active}>保存设置</button>{active && <p className="sandbox-muted">先关机再修改设置。</p>}
+      <section className="sandbox-card"><h2>{L("沙盒设置", "Sandbox settings")}</h2><label className="sandbox-check"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} disabled={busy || !supported} />{L("启用 Linux 沙盒", "Enable Linux sandbox")}</label><p className="sandbox-muted">{L("Alpine · 单核 · 256 MB 内存 · 2 GB 数据盘", "Alpine \u00b7 1 CPU \u00b7 256 MB memory \u00b7 2 GB disk")}</p>
+        <label className="sandbox-check"><input type="checkbox" checked={settings.networkEnabled} onChange={e => setSettings({ ...settings, networkEnabled: e.target.checked })} disabled={busy} />{L("允许沙盒访问网络", "Allow network access")}</label>
+        <label className="sandbox-field">{L('Wisp 服务器', 'Wisp server')}<select value={wispPreset} onChange={e => setWispPreset(e.target.value)} disabled={busy}><option value="mercury">Mercury Workshop ({L('公开', 'public')})</option><option value="anura">Anura ({L('公开', 'public')})</option><option value="custom">{L('自定义服务器', 'Custom server')}</option></select></label>
+        {wispPreset === 'custom' && <label className="sandbox-field">{L('Wisp 代理地址', 'Wisp proxy URL')}<input type="url" placeholder="wss://your-proxy.example/wisp/" value={settings.wispUrl} onChange={e => setSettings({ ...settings, wispUrl: e.target.value })} disabled={busy} /></label>}
+        <p className="sandbox-muted">{L("网络默认关闭。启用后流量经过你填写的代理，中继可见连接目标和未加密内容。安装软件需要联网。", "Network is off by default. The selected proxy can see destinations and unencrypted data. Installing packages requires networking.")}</p>
+        <button className="sandbox-primary" onClick={save} disabled={busy || active}>{L("保存设置", "Save settings")}</button>{active && <p className="sandbox-muted">{L("先关机再修改设置。", "Shut down before changing settings.")}</p>}
       </section>
-      <section className="sandbox-card"><h2>数据与运行</h2><p className="sandbox-muted">已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。</p><p className="sandbox-muted">Agent 的执行、读写文件需审批。首版不向外部 MCP 和定时任务开放。</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">开源组件与许可 ↗</a>
-        {resetConfirm ? <div className="sandbox-reset"><p>永久删除整个 Linux 磁盘及所有已安装软件、文件？</p><button className="sandbox-danger" onClick={reset} disabled={busy}>确认清空全部数据</button><button onClick={() => setResetConfirm(false)}>取消</button></div> : <button className="sandbox-danger" onClick={() => setResetConfirm(true)} disabled={busy}>恢复出厂设置…</button>}
+      <section className="sandbox-card"><h2>{L("数据与运行", "Data and runtime")}</h2><p className="sandbox-muted">{L("已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。", "Synced files survive browser restarts. Abrupt shutdown may lose unsynced writes. Manual shutdown cancels running commands.")}</p><p className="sandbox-muted">{L("Agent 调用沙盒工具无需审批。暂不支持外部 MCP 和定时任务。", "Agent tools run without approval inside the sandbox. External MCP and scheduled tasks are unavailable.")}</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">{L("开源组件与许可 ↗", "Open source and licenses \u2197")}</a>
+        {resetConfirm ? <div className="sandbox-reset"><p>{L("永久删除整个 Linux 磁盘和所有软件、文件？保存在沙盒中的 Skills 也会消失。", "Permanently delete the Linux disk, installed packages, files and any Skills stored in the sandbox?")}</p><button className="sandbox-danger" onClick={reset} disabled={busy}>{L("确认清空全部数据", "Delete all sandbox data")}</button><button onClick={() => setResetConfirm(false)}>{L("取消", "Cancel")}</button></div> : <button className="sandbox-danger" onClick={() => setResetConfirm(true)} disabled={busy}>{L("恢复出厂设置…", "Factory reset\u2026")}</button>}
       </section>
+      <section className="sandbox-card"><h2>{L('端口预览', 'Port preview')}</h2><label className="sandbox-field">{L('沙盒监听端口', 'Guest listening port')}<input type="number" min="1" max="65535" value={previewPort} onChange={e => setPreviewPort(e.target.value)} /></label><button disabled={!status.settings?.enabled || !Number.isInteger(Number(previewPort)) || Number(previewPort) < 1 || Number(previewPort) > 65535} onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL('sandbox-preview.html?port=' + Number(previewPort) + '&path=/') })}>{L('打开 HTTP / WebSocket 预览', 'Open HTTP / WebSocket preview')}</button><p className="sandbox-muted">{L('沙盒的 localhost 不是本机。通过此预览地址访问服务；预览页打开期间沙盒保持唤醒。', 'Guest localhost differs from your machine. Use this preview URL to access services. An open preview keeps the sandbox awake.')}</p></section>
     </aside></div>
-    <section className="sandbox-card sandbox-tasks"><h2>最近的 Agent 任务 <span className="sandbox-muted">{status.activeTasks || 0} 个运行中</span></h2><p className="sandbox-muted">最近 20 个任务的结果保留到关机。页面关闭后可在这里找回执行结果。</p>
-      {!status.tasks?.length && <p className="sandbox-empty">暂无任务。启用后可让助手使用 sandbox 工具执行命令。</p>}
-      {status.tasks?.map(task => <div className="sandbox-task" key={task.requestId}><div><strong>{task.operation}</strong><code>{task.requestId}</code></div><span>{task.state}</span><button onClick={() => action(async () => { const result = await sandboxRequest('task', { requestId: task.requestId }); setSelectedTask(result.task); })}>查看结果</button>{['queued', 'running'].includes(task.state) && <button onClick={() => action(() => sandboxRequest('cancel', { requestId: task.requestId }))}>取消任务</button>}</div>)}
-      {selectedTask && <div className="sandbox-result"><button onClick={() => setSelectedTask(null)}>收起结果</button><pre>{JSON.stringify(selectedTask, null, 2)}</pre></div>}
+    <section className="sandbox-card sandbox-tasks"><h2>{L('最近的 Agent 任务', 'Recent Agent tasks')} <span className="sandbox-muted">{status.activeTasks || 0} {L('个运行中', 'running')}</span></h2><p className="sandbox-muted">{L("最近 20 个任务的结果保留到关机。页面关闭后可在这里找回执行结果。", "Results for the last 20 tasks are kept until shutdown. Find them here after reopening the page.")}</p>
+      {!status.tasks?.length && <p className="sandbox-empty">{L("暂无任务。启用后可让助手使用 sandbox 工具执行命令。", "No tasks yet. Enable the sandbox and ask the assistant to use its tools.")}</p>}
+      {status.tasks?.map(task => <div className="sandbox-task" key={task.requestId}><div><strong>{task.operation}</strong><code>{task.requestId}</code></div><span>{task.state}</span><button onClick={() => action(async () => { const result = await sandboxRequest('task', { requestId: task.requestId }); setSelectedTask(result.task); })}>{L("查看结果", "View result")}</button>{['queued', 'running'].includes(task.state) && <button onClick={() => action(() => sandboxRequest('cancel', { requestId: task.requestId }))}>{L("取消任务", "Cancel task")}</button>}</div>)}
+      {selectedTask && <div className="sandbox-result"><button onClick={() => setSelectedTask(null)}>{L("收起结果", "Hide result")}</button><pre>{JSON.stringify(selectedTask, null, 2)}</pre></div>}
     </section>
   </main>;
 }
 
-createRoot(document.getElementById('root')).render(<App />);
+createRoot(document.getElementById('root')).render(<LocaleProvider><App /></LocaleProvider>);

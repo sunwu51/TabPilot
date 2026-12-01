@@ -15,7 +15,7 @@ export async function runSandboxOperation(action, args = {}, { onTask } = {}) {
   const deadline = Date.now() + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args.timeoutMs) + 15000;
   while (Date.now() < deadline) {
     const { task: current } = await sandboxRequest('task', { requestId });
-    if (current.state === 'completed') return { ...current.result, requestId };
+    if (current.state === 'completed') return { ...current.result, requestId, previewUrlTemplate: chrome.runtime.getURL('sandbox-preview.html?port=PORT&path=/') };
     if (current.state === 'failed' || current.state === 'cancelled') return { error: current.error, code: current.code, requestId };
     await new Promise(resolve => setTimeout(resolve, 350));
   }

@@ -2,10 +2,28 @@
 
 用 Node.js 24+ 安装依赖并执行 `npm run build`，然后在 Chrome / Edge 的扩展管理页加载 `dist/`。首次构建从 unkernel 的固定版本 Release 下载 Alpine 镜像并校验 SHA-256，后续构建复用缓存。浏览器运行时只读取随扩展打包的内核和镜像。
 
-在 TabPilot 的设置中打开 **Linux 沙盒 / Webshell**，勾选启用并保存，首次开机后会出现终端。Agent 可以通过 `sandbox` 工具组执行命令、读文件、写文件，每次调用都要求确认。文件路径属于来宾 Linux。三个工具均不向定时任务或外部 MCP 开放。
+设置中的 **Linux 沙盒** 位于 **快捷入口** 下方，默认折叠。打开 Webshell，勾选启用并保存，首次开机后会出现终端。设置和 Webshell 均提供中英文文案。Agent 可以通过 `sandbox` 工具组执行命令、读文件、写文件，无需审批。文件路径属于来宾 Linux。三个工具均不向定时任务或外部 MCP 开放。
 
 终端与 Agent 使用同一台单核 Alpine 虚拟机（256 MB 内存、2 GB 数据盘）。只关闭终端页面不会停止已提交的命令；重新打开可连接同一个 shell，并查看宿主保留的最近 20 个任务。没有活动任务和终端连接时，闲置约 10 分钟后会同步并关机。任务结果在关机时清除，已同步到 OPFS 的文件和软件会保留。恢复出厂会清空整个来宾磁盘。
 
-联网默认关闭。要使用 `apk`，先关机，启用网络并填写自己信任的 `wss://` Wisp 代理，再保存并开机。中继能看到连接目的地和未加密流量。
+联网默认关闭。要使用 `apk`，先关机，启用网络，从下拉框选择 Mercury Workshop（`wss://wisp.mercurywork.shop/`）、Anura（`wss://anura.pro/`），或自定义 `wss://` Wisp 代理，再保存并开机。公开服务的可用性由其运营方决定；中继能看到连接目的地和未加密流量。
+
+### 执行超时
+
+普通内置工具的默认 10 秒超时不适用于沙盒工具。沙盒命令默认 60 秒，`timeoutMs` 最长 600000 毫秒；计时从启动来宾后的命令执行阶段开始。首次开机另有 120 秒预算，命令完成后还需同步磁盘。调用方轮询任务状态，外层超时预算包含开机、执行和收尾时间。命令超时会通过 AbortSignal 取消来宾进程，不只是停止等待结果。关闭 UI 不会取消任务。
+
+### HTTP / WebSocket 端口预览
+
+在 Webshell 输入沙盒内服务监听的端口并打开预览，或使用 `sandbox_exec` 返回的 `previewUrlTemplate`，把 `PORT` 替换为监听端口：`chrome-extension://<扩展 ID>/sandbox-preview.html?port=8080&path=/`。Agent 工具说明明确告知：来宾 `localhost` 不是用户机器的 `localhost`，必须给用户这个特殊地址。此地址只在安装了扩展的浏览器中有效。
+
+扩展 Service Worker 将 HTTP 请求转交给 offscreen 中的 `vm.fetch`，WebSocket 使用 `vm.connect` 实现 RFC6455 握手和帧转发。Chrome 的扩展 Service Worker 无法控制无来源权限的沙盒文档，因此预览容器会装入静态资源，页面的 fetch、异步 XHR 和 WebSocket 通过 MessageChannel 转发。来宾内容始终运行在 manifest 声明的沙盒页面及不含 allow-same-origin 的 iframe 内，不能访问 `chrome.runtime`，也不能调用执行命令或读写文件接口。
+
+预览页保持连接时不会闲置关机；关闭所有预览、终端且没有任务后才开始闲置关机。手动关机会关闭预览连接。每个 HTTP 请求在开机后限时 30 秒，请求/响应各最多 4 MiB；静态页面最多装入 128 个资源、合计 64 MiB。支持静态 ES 模块依赖及带字符串路径的动态 import、样式和图片；HTTP 响应采用缓冲方式，暂不支持 SSE/流式响应、Cookie 会话、同步 XHR、直接表单 POST 导航，以及运行时生成的脚本/资源地址和依赖 import.meta.url 的资源加载。普通 fetch/XHR 的 POST 和二进制请求可用。预览不是完整的浏览器网络栈替代品。
+
+### Skills 放进沙盒的可行性
+
+可以将 `SKILL.md` 和脚本保存到持久目录（例如 `/root/.agents/skills/<name>/`），用沙盒文件工具读取说明，再用沙盒执行工具运行脚本，从而移除这部分工作对 skill-mcp-bridge 的依赖。文件读取和执行都会自动启动已关机的沙盒。应使用 `/root` 等持久目录，不能用重启后会清空的 `/tmp`。
+
+现有的 10 分钟闲置处理是同步磁盘后关机，不是冻结进程快照：Skills 文件和安装的软件保留，运行中的服务、进程及内存状态不会恢复。下一版接入 Skills 时建议把名称、描述、路径和文件版本索引缓存在扩展存储中，发现 Skills 无需每次启动 VM，实际读取时再唤醒并校验索引。恢复出厂必须同时清理索引；界面现已明确提醒沙盒里的 Skills 也会被删除。本次没有迁移现有 Skills 的发现和调用链。
 
 检查清单：运行 `uname -a`，从 Agent 写入和读回文件；关机并重启浏览器后再次读取；关闭 Webshell 后检查命令结果；在测试磁盘上确认恢复出厂后旧文件消失。发布前需要确认 Chrome Web Store 对来宾联网安装软件与 Agent 执行命令的政策适用性，以及内核和 Alpine 组件的许可及对应源码分发要求。构建产物包含 unkernel 的许可证、第三方声明及来源信息。

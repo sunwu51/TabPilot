@@ -1,3 +1,4 @@
+import { servePreview } from './preview';
 /* global chrome */
 import { SANDBOX_DEFAULT_SETTINGS, normalizeSandboxSettings } from './shared';
 
@@ -57,7 +58,7 @@ async function handleRequest(message) {
     const next = normalizeSandboxSettings(message.settings);
     if (exists && JSON.stringify(next) !== JSON.stringify(settings)) {
       const status = await hostRequest('status');
-      if (status.activeTasks || status.terminals || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
+      if (status.activeTasks || status.terminals || status.previews || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
       await hostRequest('shutdown');
       await chrome.offscreen.closeDocument();
     }
@@ -73,9 +74,18 @@ async function handleRequest(message) {
     return result;
   }
   if (!settings.enabled) throw new Error('Linux sandbox is disabled in settings');
-  if (['ensure', 'submit'].includes(message.action)) {
+  if (['ensure', 'submit', 'preview'].includes(message.action)) {
     await ensureSandboxHost(settings);
     if (message.action === 'ensure') return { ready: true };
+    if (message.action === 'preview') {
+      if (!Number.isInteger(message.port) || message.port < 1 || message.port > 65535) throw new Error('Invalid guest port');
+      const entries = await chrome.storage.session.get(null);
+      const keys = Object.keys(entries).filter(key => key.startsWith('sandbox-preview:'));
+      if (keys.length >= 32) await chrome.storage.session.remove(keys.slice(0, keys.length - 31));
+      const token = crypto.randomUUID();
+      await chrome.storage.session.set({ ['sandbox-preview:' + token]: { port: message.port } });
+      return { token };
+    }
     return hostRequest('submit', { operation: message.operation, args: message.args, requestId: message.requestId });
   }
   if (['task', 'cancel'].includes(message.action)) {
@@ -86,6 +96,11 @@ async function handleRequest(message) {
 }
 
 export function registerSandboxBackground() {
+  self.addEventListener('fetch', event => {
+    const url = new URL(event.request.url);
+    if (url.origin !== new URL(chrome.runtime.getURL('')).origin || !url.pathname.startsWith('/sandbox-ports/')) return;
+    event.respondWith(servePreview(event.request));
+  });
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     if (message?.type !== 'sandbox_manager') return false;
     if (!isSandboxPageSender(sender)) { sendResponse({ error: 'Sandbox requests must originate from an extension page' }); return false; }

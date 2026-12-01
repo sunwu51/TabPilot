@@ -1,3 +1,5 @@
+import { guestHttp } from './previewHttp';
+import { bridgeGuestWebSocket } from './guestWebSocket';
 /* global chrome */
 import { SandboxController } from './controller';
 
@@ -15,6 +17,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
   Promise.resolve().then(() => {
     switch (message.action) {
+      case 'http': return guestHttp(host, message);
       case 'configure': return host.configure(message.settings);
       case 'status': return host.status();
       case 'submit': return host.submit(message.operation, message.args, message.requestId);
@@ -30,6 +33,24 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.runtime.onConnect.addListener(port => {
+  if (['sandbox-preview-lease', 'sandbox-preview-ws'].includes(port.name)) {
+    if (port.sender?.id !== chrome.runtime.id || port.sender?.url?.split('?')[0] !== chrome.runtime.getURL('sandbox-preview.html') || port.sender?.origin === 'null') { port.disconnect(); return; }
+    if (host.previews.size >= 32) { port.disconnect(); return; }
+    const abort = new AbortController();
+    const lease = { abort: () => { abort.abort(); port.disconnect(); } };
+    host.previews.add(lease);
+    host.touch();
+    let connected = false;
+    port.onMessage.addListener(message => {
+      if (message.kind !== 'connect' || connected || port.name !== 'sandbox-preview-ws') return;
+      connected = true;
+      host.boot().then(vm => bridgeGuestWebSocket(vm, message.port, message, port, abort.signal))
+        .catch(error => { try { port.postMessage({ kind: 'error', error: error.message }); } catch { /* Closed. */ } })
+        .finally(() => port.disconnect());
+    });
+    port.onDisconnect.addListener(() => { abort.abort(); host.previews.delete(lease); host.touch(); });
+    return;
+  }
   if (port.name !== 'sandbox-pty') return;
   if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('webshell.html')) { port.disconnect(); return; }
   let attached = false;
