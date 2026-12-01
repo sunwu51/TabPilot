@@ -55,6 +55,7 @@
 
   const onHttp = event => {
     const { data } = event;
+    if (data?.kind === 'tabpilot-connected') { api.workerVersion = data.version; return; }
     if (data?.kind !== 'tabpilot-http' || data.session !== config.session || !event.ports[0]) return;
     const channel = event.ports[0];
     waiting.set(data.id, channel);
