@@ -25,7 +25,8 @@ const BRIDGE_HIDDEN_TOOL_NAMES = new Set([
   "plan_create_for_session",
   "plan_update_for_session",
   "tool_list_group",
-  "tool_enable"
+  "tool_enable",
+  "sandbox_exec", "sandbox_read_file", "sandbox_write_file"
 ]);
 let storageListenerRegistered = false;
 
@@ -561,6 +562,7 @@ async function executeToolCall(id, params) {
   let isError = false;
 
   try {
+    if (["sandbox_exec", "sandbox_read_file", "sandbox_write_file"].includes(name)) throw new Error("Linux sandbox tools are unavailable to external MCP clients in this version");
     const timeoutMs = Math.max(1, getBuiltinToolTimeoutSeconds(name)) * 1000;
     const timeoutPromise = new Promise((_, reject) =>
       setTimeout(() => reject(new Error(`Tool execution timed out after ${timeoutMs / 1000}s: ${name}`)), timeoutMs)

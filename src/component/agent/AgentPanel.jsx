@@ -2458,6 +2458,14 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   }
 
   function getDirectDangerousToolMeta(toolName, toolArgs) {
+    if (["sandbox_exec", "sandbox_read_file", "sandbox_write_file"].includes(toolName)) {
+      return {
+        title: tr("Linux 沙盒工具待确认", "Linux sandbox tool requires approval"),
+        description: tr("此操作将以 root 权限访问共享的 Linux 沙盒，命令和文件改动可跨会话保留。请确认参数后执行。", "This operation accesses the shared Linux sandbox as root. Commands and file changes may persist across sessions. Check the arguments before running."),
+        displayArgs: toolArgs || {}, executeArgs: toolArgs || {},
+        confirmLabel: tr("确认执行", "Confirm execution"), toolLabel: toolName
+      };
+    }
     if (toolName === "eval_js") {
       return {
         title: tr("危险工具待确认", "Dangerous tool requires approval"),
@@ -3429,7 +3437,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const activeToolNames = getActiveToolNamesForSession(targetSessionId, config);
-    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
+    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
     const runMcpTools = scheduledRunId && scheduledJobRef.current?.allowDangerousTools !== true ? combinedMcpTools.filter(tool => !tool._dangerous) : combinedMcpTools;
     const agentHooks = await loadAgentHooks();
     const abort = streamChat({ ...config, ...(requestData.request || {}) }, requestMessages, {
@@ -3566,7 +3574,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               let permissionDenied = false;
               const resolvedToolCall = { ...toolCall, args };
               if (scheduledRunId) {
-                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent"];
+                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file"];
                 if (blocked.includes(toolCall.name)) return { error: "Interactive tools are unavailable during scheduled runs", code: "UNATTENDED_TOOL_BLOCKED" };
                 const dangerous = getDangerousToolMeta(resolvedToolCall);
                 if (dangerous && scheduledJobRef.current?.allowDangerousTools !== true) return { error: "This scheduled job does not allow dangerous tools", code: "UNATTENDED_TOOL_BLOCKED" };
@@ -3587,7 +3595,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               const dangerousMeta = getDangerousToolMeta(resolvedToolCall);
               if (!dangerousMeta) return await executeTool(toolCall.name, args, combinedMcpTools, { conversationId: targetSessionId });
               const { dangerousToolSkipApproval } = await chrome.storage.local.get({ dangerousToolSkipApproval: false });
-              if (dangerousToolSkipApproval && toolCall.name !== "schedule_agent") return await executeTool(toolCall.name, dangerousMeta.executeArgs ?? args, combinedMcpTools, { conversationId: targetSessionId });
+              if (dangerousToolSkipApproval && toolCall.name !== "schedule_agent" && !toolCall.name.startsWith("sandbox_")) return await executeTool(toolCall.name, dangerousMeta.executeArgs ?? args, combinedMcpTools, { conversationId: targetSessionId });
               toast(`${dangerousMeta.title}：${toolCall.name}`, { duration: 2500 });
               const approved = await requestDangerousToolApproval(targetSessionId, runId, resolvedToolCall, dangerousMeta);
               if (!isCurrentRun(targetSessionId, runId)) return;

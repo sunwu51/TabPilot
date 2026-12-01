@@ -987,6 +987,11 @@ function SettingsDialogBody() {
       localizedRootRef(node);
     }} key={formKey} className="settings-dialog-body">
       <div className="settings-dialog-scroll">
+        <Card className="settings-card">
+          <div className="settings-card-title">Linux 沙盒</div>
+          <p className="settings-api-url-hint">本地 Alpine Linux、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。</p>
+          <Button onPress={() => chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") })}>打开 Linux 沙盒 / Webshell</Button>
+        </Card>
         <Card
           className="settings-card" stack
           expandLabel={tr("更多设置", "More settings")}
