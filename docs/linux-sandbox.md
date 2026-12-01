@@ -1,12 +1,22 @@
 # Linux 沙盒首版
 
-用 Node.js 24+ 安装依赖并执行 `npm run build`，然后在 Chrome / Edge 的扩展管理页加载 `dist/`。首次构建从 unkernel 的固定版本 Release 下载 Alpine 镜像并校验 SHA-256，后续构建复用缓存。浏览器运行时只读取随扩展打包的内核和镜像。
+用 Node.js 24+ 安装依赖并执行 `npm run build`，然后在 Chrome / Edge 的扩展管理页加载 `dist/`。首次构建从 unkernel 的固定版本 Release 下载 Alpine（约 4 MB）和 Debian（约 78 MB）镜像并校验大小和 SHA-256，后续构建复用缓存。镜像来自 `https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce/{alpine,debian}.erofs`，校验值对应同一 Release 的 `distros.json`。浏览器运行时只读取随扩展打包的内核和镜像。
 
 设置中的 **Linux 沙盒** 位于 **快捷入口** 下方，默认折叠。打开 Webshell，勾选启用并保存，首次开机后会出现终端。设置和 Webshell 均提供中英文文案。Agent 可以通过 `sandbox` 工具组执行命令、读文件、写文件，无需审批。文件路径属于来宾 Linux。三个工具均不向定时任务或外部 MCP 开放。
 
-终端与 Agent 使用同一台单核 Alpine 虚拟机（256 MB 内存、2 GB 数据盘）。只关闭终端页面不会停止已提交的命令；重新打开可连接同一个 shell，并查看宿主保留的最近 20 个任务。没有活动任务和终端连接时，闲置约 10 分钟后会同步并关机。任务结果在关机时清除，已同步到 OPFS 的文件和软件会保留。恢复出厂会清空整个来宾磁盘。
+终端与 Agent 使用同一台单核 Linux 虚拟机。可选择 Alpine / Debian 和 128、256、512、1024、2048 MiB 内存（默认 Alpine / 256 MiB）；先关机，再修改并保存，下一次启动使用新规格。每种系统拥有独立的 2 GiB 数据盘，来回切换保留各自的文件、软件和 Skills；调整内存不更换磁盘，旧版 Alpine 数据继续使用原来的磁盘。恢复出厂会清空两套磁盘，包括 Skills。
+
+只关闭终端页面不会停止已提交的命令；重新打开可连接同一个 shell，并查看宿主保留的最近 20 个任务。没有活动任务、终端、预览及文件传输时，闲置约 10 分钟后会同步并关机。已同步到 OPFS 的文件和软件会保留。
 
 联网默认关闭。要使用 `apk`，先关机，启用网络，从下拉框选择 Mercury Workshop（`wss://wisp.mercurywork.shop/`）、Anura（`wss://anura.pro/`），或自定义 `wss://` Wisp 代理，再保存并开机。公开服务的可用性由其运营方决定；中继能看到连接目的地和未加密流量。
+
+### 文件导出
+
+在 Webshell 的「文件导出」展开文件浏览器，可输入绝对目录路径、进入文件夹或返回上级，选择一个普通文件下载。隐藏文件也会显示，文件夹和设备等特殊文件不能下载；文件夹请先在终端打包（例如 `zip -r archive.zip folder/`，如未安装 zip 需先安装）。浏览文件会唤醒已启用的沙盒。
+
+下载通过 UI 与 offscreen 的直连 Port 分块传输，每块确认后继续，支持进度和取消，不受 Agent 读取文件的 1 MiB 限制。浏览器支持文件保存选择器时直接流式写入本机文件；否则收集为 Blob 后交给浏览器下载，大文件会占用相应内存。关闭页面、取消下载或手动关机会中止传输；流式写入失败会放弃本次文件写入。
+
+Agent 的沙盒工具结果包含 `listeningPorts`（监听地址和对应的 `previewUrl`）及 `accessNote`，说明如何在安装扩展的浏览器中访问服务。
 
 ### 执行超时
 

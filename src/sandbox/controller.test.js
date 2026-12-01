@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SandboxController } from './controller';
-import { SANDBOX_IDLE_MS } from '../api/sandbox/shared';
+import { SANDBOX_IDLE_MS, SANDBOX_DISK, sandboxDisk } from '../api/sandbox/shared';
 
 function fixture() {
   let time = 100;
@@ -16,6 +16,33 @@ function fixture() {
 }
 
 afterEach(() => { vi.useRealTimers(); });
+
+it('retains the legacy Alpine disk and separates Debian disk identity from memory size', async () => {
+  expect(sandboxDisk('alpine')).toEqual(SANDBOX_DISK);
+  expect(sandboxDisk('debian').name).not.toBe(SANDBOX_DISK.name);
+  const { host } = fixture();
+  host.configure({ enabled: true, distro: 'debian', memoryMiB: 1024 });
+  expect(host.status()).toMatchObject({ distro: 'Debian', memoryMiB: 1024 });
+  await host.boot();
+  expect(() => host.configure({ enabled: true, distro: 'debian', memoryMiB: 512 })).toThrow('Shut down');
+  await host.shutdown();
+  host.configure({ enabled: true, distro: 'debian', memoryMiB: 512 });
+  expect(host.status().memoryMiB).toBe(512);
+});
+
+it('resets both distro disks and keeps active file transfers awake', async () => {
+  const { host, advance, onIdle } = fixture();
+  const resetDataDisk = vi.fn();
+  host.sdk = { resetDataDisk };
+  const transfer = { abort: vi.fn(), done: Promise.resolve() };
+  host.transfers.add(transfer);
+  advance(SANDBOX_IDLE_MS + 1);
+  await host.checkIdle();
+  expect(onIdle).not.toHaveBeenCalled();
+  await host.shutdown({ destroy: true });
+  expect(transfer.abort).toHaveBeenCalled();
+  expect(resetDataDisk.mock.calls.map(([disk]) => disk.name)).toEqual(['unk-tabpilot-alpine', 'unk-tabpilot-debian']);
+});
 
 describe('sandbox task ownership and durability', () => {
   it('deduplicates retries and retains completed results independently of a page', async () => {
@@ -101,6 +128,7 @@ describe('sandbox task ownership and durability', () => {
     }
     expect(host.tasks.size).toBe(20);
     expect(() => host.getTask('task-0')).toThrow('not found');
+    await host.shutdown();
     host.configure({ enabled: false });
     expect(() => host.submit('exec', { command: 'true' }, 'disabled')).toThrow('disabled');
   });

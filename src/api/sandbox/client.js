@@ -15,7 +15,12 @@ export async function runSandboxOperation(action, args = {}, { onTask } = {}) {
   const deadline = Date.now() + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args.timeoutMs) + 15000;
   while (Date.now() < deadline) {
     const { task: current } = await sandboxRequest('task', { requestId });
-    if (current.state === 'completed') return { ...current.result, requestId, previewUrlTemplate: chrome.runtime.getURL('sandbox-preview.html#/PORT/') };
+    if (current.state === 'completed') {
+      const { ports } = await sandboxRequest('ports').catch(() => ({ ports: [] }));
+      return { ...current.result, requestId, previewUrlTemplate: chrome.runtime.getURL('sandbox-preview.html#/PORT/'),
+        listeningPorts: ports.map(item => ({ ...item, previewUrl: chrome.runtime.getURL('sandbox-preview.html#/' + item.port + '/') })),
+        accessNote: 'Guest localhost is separate from your machine. Open previewUrl in the browser with TabPilot installed. Append the guest path/query after #/PORT/; only HTTP/WebSocket is proxied. This is not a public Internet URL.' };
+    }
     if (current.state === 'failed' || current.state === 'cancelled') return { error: current.error, code: current.code, requestId };
     await new Promise(resolve => setTimeout(resolve, 350));
   }

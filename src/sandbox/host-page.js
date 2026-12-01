@@ -1,4 +1,5 @@
 import { guestHttp } from './previewHttp';
+import { listFiles, exportFile } from './files';
 import { bridgeGuestWebSocket } from './guestWebSocket';
 /* global chrome */
 import { SandboxController } from './controller';
@@ -20,6 +21,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       case 'http': return guestHttp(host, message);
       case 'configure': return host.configure(message.settings);
       case 'ports': return host.scanPorts();
+      case 'list_files': return listFiles(host, message.path);
       case 'status': return host.status();
       case 'submit': return host.submit(message.operation, message.args, message.requestId);
       case 'task': return host.getTask(message.requestId);
@@ -34,8 +36,21 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.runtime.onConnect.addListener(port => {
+  if (port.name === 'sandbox-export') {
+    if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('webshell.html')) { port.disconnect(); return; }
+    let started = false, disconnected = false;
+    port.onDisconnect.addListener(() => { disconnected = true; });
+    port.onMessage.addListener(message => {
+      if (message.kind !== 'export' || started) return;
+      started = true;
+      exportFile(host, port, message.path, () => disconnected)
+        .catch(error => { try { if (!disconnected) port.postMessage({ kind: 'error', error: error.message }); } catch { /* Page closed. */ } })
+        .finally(() => port.disconnect());
+    });
+    return;
+  }
   if (['sandbox-preview-lease', 'sandbox-preview-ws'].includes(port.name)) {
-    if (port.sender?.id !== chrome.runtime.id || port.sender?.url?.split('?')[0] !== chrome.runtime.getURL('sandbox-preview.html') || port.sender?.origin === 'null') { port.disconnect(); return; }
+    if (port.sender?.id !== chrome.runtime.id || port.sender?.url?.split(/[?#]/)[0] !== chrome.runtime.getURL('sandbox-preview.html') || port.sender?.origin === 'null') { port.disconnect(); return; }
     if (host.previews.size >= 32) { port.disconnect(); return; }
     const abort = new AbortController();
     const lease = { abort: () => { abort.abort(); port.disconnect(); } };

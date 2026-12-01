@@ -1,6 +1,9 @@
 export const SANDBOX_TOOL_NAMES = ['sandbox_exec', 'sandbox_read_file', 'sandbox_write_file'];
-export const SANDBOX_DEFAULT_SETTINGS = Object.freeze({ enabled: false, networkEnabled: false, wispUrl: '' });
+export const SANDBOX_MEMORY_OPTIONS = Object.freeze([128, 256, 512, 1024, 2048]);
+export const SANDBOX_DISTROS = Object.freeze({ alpine: 'Alpine', debian: 'Debian' });
+export const SANDBOX_DEFAULT_SETTINGS = Object.freeze({ enabled: false, networkEnabled: false, wispUrl: '', distro: 'alpine', memoryMiB: 256 });
 export const SANDBOX_DISK = Object.freeze({ name: 'unk-tabpilot-alpine', version: 'v1', backend: 'opfs' });
+export const sandboxDisk = distro => ({ ...SANDBOX_DISK, name: `unk-tabpilot-${distro}` });
 export const SANDBOX_IDLE_MS = 10 * 60 * 1000;
 export const SANDBOX_MAX_FILE_BYTES = 1024 * 1024;
 export const SANDBOX_MAX_OUTPUT_BYTES = 512 * 1024;
@@ -9,12 +12,14 @@ export const SANDBOX_BOOT_TIMEOUT_MS = 120000;
 export function normalizeSandboxSettings(value = {}) {
   const settings = { ...SANDBOX_DEFAULT_SETTINGS, ...value };
   const wispUrl = String(settings.wispUrl || '').trim();
+  if (!Object.hasOwn(SANDBOX_DISTROS, settings.distro)) throw new Error('Select Alpine or Debian');
+  if (!SANDBOX_MEMORY_OPTIONS.includes(settings.memoryMiB)) throw new Error('Select a supported memory size (128–2048 MiB)');
   if (settings.networkEnabled) {
     let url;
     try { url = new URL(wispUrl); } catch { /* Report the same error for malformed URLs. */ }
     if (url?.protocol !== 'wss:' || url.username || url.password || url.hash) throw new Error('Network access requires a secure wss:// Wisp proxy URL without credentials or a fragment');
   }
-  return { enabled: settings.enabled === true, networkEnabled: settings.networkEnabled === true, wispUrl };
+  return { enabled: settings.enabled === true, networkEnabled: settings.networkEnabled === true, wispUrl, distro: settings.distro, memoryMiB: settings.memoryMiB };
 }
 
 export function sandboxTimeoutMs(value) {

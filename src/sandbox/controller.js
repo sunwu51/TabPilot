@@ -1,6 +1,6 @@
 import { parseListeningPorts } from './listeningPorts';
 import {
-  SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISK, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS,
+  SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, sandboxDisk, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS,
   SANDBOX_MAX_FILE_BYTES, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
   sandboxTimeoutMs, validateSandboxOperation, base64ToBytes, bytesToBase64
 } from '../api/sandbox/shared';
@@ -17,13 +17,16 @@ export class SandboxController {
     this.tasks = new Map();
     this.ports = new Set();
     this.previews = new Set();
+    this.transfers = new Set();
     this.lastActivity = now();
     this.terminalHistory = '';
     this.progress = null;
   }
 
   configure(settings) {
-    this.settings = normalizeSandboxSettings(settings);
+    const next = normalizeSandboxSettings(settings);
+    if ((this.vm || this.booting || this.stopping) && JSON.stringify(next) !== JSON.stringify(this.settings)) throw new Error('Shut down before changing sandbox settings');
+    this.settings = next;
     return { ready: true };
   }
 
@@ -32,8 +35,8 @@ export class SandboxController {
   status() {
     return {
       state: this.state, error: this.error, progress: this.progress,
-      activeTasks: this.activeTasks().length, terminals: this.ports.size, previews: this.previews.size,
-      memoryMiB: 256, diskLimitBytes: 2 * 1024 ** 3, distro: 'Alpine',
+      activeTasks: this.activeTasks().length, terminals: this.ports.size, previews: this.previews.size, transfers: this.transfers.size,
+      memoryMiB: this.settings.memoryMiB, diskLimitBytes: 2 * 1024 ** 3, distro: SANDBOX_DISTROS[this.settings.distro],
       lastActivity: this.lastActivity,
       tasks: [...this.tasks.values()].map(task => this.taskInfo(task, false))
     };
@@ -58,9 +61,10 @@ export class SandboxController {
   }
 
   async acquireDiskLock() {
+    const disk = sandboxDisk(this.settings.distro);
     let ready, fail;
     const acquired = new Promise((resolve, reject) => { ready = resolve; fail = reject; });
-    this.lockTask = this.locks.request(`unkernel:instance:${SANDBOX_DISK.name}-${SANDBOX_DISK.version}`, { ifAvailable: true }, async lock => {
+    this.lockTask = this.locks.request(`unkernel:instance:${disk.name}-${disk.version}`, { ifAvailable: true }, async lock => {
       if (!lock) throw new Error('Sandbox disk is already in use');
       await new Promise(resolve => { this.releaseDisk = resolve; ready(); });
     }).catch(error => { fail(error); });
@@ -84,13 +88,13 @@ export class SandboxController {
         if (!support.ok) throw new Error(`Linux sandbox requires Chrome / Edge 137+ with WebAssembly JSPI. ${support.problems?.join('; ') || ''}`);
         await this.acquireDiskLock();
         // Blob URLs support the SDK's strict Range reads on extension origins too.
-        const response = await fetch(this.assetUrl('sandbox/distros/alpine.erofs'), { signal: this.bootAbort.signal });
-        if (!response.ok) throw new Error('Bundled Alpine image is unavailable');
+        const response = await fetch(this.assetUrl(`sandbox/distros/${this.settings.distro}.erofs`), { signal: this.bootAbort.signal });
+        if (!response.ok) throw new Error(`Bundled ${SANDBOX_DISTROS[this.settings.distro]} image is unavailable`);
         this.imageUrl = URL.createObjectURL(await response.blob());
         const vm = await sdk.createKernel({
-          worker: true, cpus: 1, memoryMiB: 256, jit: true,
+          worker: true, cpus: 1, memoryMiB: this.settings.memoryMiB, jit: true,
           distro: this.imageUrl,
-          disks: [{ kind: 'data', template: 'bundled', ...SANDBOX_DISK, size: 2 * 1024 ** 3 }],
+          disks: [{ kind: 'data', template: 'bundled', ...sandboxDisk(this.settings.distro), size: 2 * 1024 ** 3 }],
           ...(this.settings.networkEnabled ? { net: { kind: 'net', backend: { kind: 'wisp', servers: this.settings.wispUrl } } } : {}),
           signal: this.bootAbort.signal,
           onProgress: progress => { this.progress = progress; this.broadcast({ kind: 'state', state: 'booting', progress }); },
@@ -266,13 +270,17 @@ export class SandboxController {
   }
 
   async shutdown({ idle = false, destroy = false } = {}) {
-    if (idle && (this.activeTasks().length || this.ports.size || this.previews.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
+    if (idle && (this.activeTasks().length || this.ports.size || this.previews.size || this.transfers.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
     if (this.stopping) return this.stopping;
     this.stopping = this.performShutdown(destroy).finally(() => { this.stopping = null; });
     return this.stopping;
   }
 
   async performShutdown(destroy) {
+    this.state = 'stopping';
+    if (this.booting) this.bootAbort.abort();
+    for (const transfer of this.transfers) transfer.abort();
+    await Promise.allSettled([...this.transfers].map(transfer => transfer.done));
     for (const lease of this.previews) lease.abort();
     this.previews.clear();
     this.state = 'stopping';
@@ -294,7 +302,7 @@ export class SandboxController {
     await this.lockTask;
     if (destroy) {
       const sdk = this.sdk || await this.loadSdk();
-      await sdk.resetDataDisk(SANDBOX_DISK);
+      for (const distro of Object.keys(SANDBOX_DISTROS)) await sdk.resetDataDisk(sandboxDisk(distro));
     }
     this.state = 'stopped';
     this.broadcast({ kind: 'error', error: destroy ? 'Sandbox data deleted' : 'Sandbox shut down' });
@@ -302,6 +310,6 @@ export class SandboxController {
   }
 
   async checkIdle() {
-    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.ports.size && !this.previews.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
+    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.ports.size && !this.previews.size && !this.transfers.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
   }
 }

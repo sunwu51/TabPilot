@@ -59,7 +59,7 @@ async function handleRequest(message) {
     const next = normalizeSandboxSettings(message.settings);
     if (exists && JSON.stringify(next) !== JSON.stringify(settings)) {
       const status = await hostRequest('status');
-      if (status.activeTasks || status.terminals || status.previews || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
+      if (status.activeTasks || status.terminals || status.previews || status.transfers || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
       await hostRequest('shutdown');
       await chrome.offscreen.closeDocument();
     }
@@ -75,8 +75,9 @@ async function handleRequest(message) {
     return result;
   }
   if (!settings.enabled) throw new Error('Linux sandbox is disabled in settings');
-  if (['ensure', 'submit', 'preview'].includes(message.action)) {
+  if (['ensure', 'submit', 'preview', 'list_files'].includes(message.action)) {
     await ensureSandboxHost(settings);
+    if (message.action === 'list_files') return hostRequest('list_files', { path: message.path });
     if (message.action === 'ensure') return { ready: true };
     if (message.action === 'preview') {
       if (!Number.isInteger(message.port) || message.port < 1 || message.port > 65535) throw new Error('Invalid guest port');
@@ -106,6 +107,7 @@ export function registerSandboxBackground() {
     if (message?.type !== 'sandbox_manager') return false;
     if (!isSandboxPageSender(sender)) { sendResponse({ error: 'Sandbox requests must originate from an extension page' }); return false; }
     if (message.action === 'idle_shutdown' && sender.url !== hostUrl()) { sendResponse({ error: 'Invalid idle shutdown sender' }); return false; }
+    if (message.action === 'list_files' && sender.url !== chrome.runtime.getURL('webshell.html')) { sendResponse({ error: 'File browsing is only available in Webshell' }); return false; }
     // Serialise lifecycle mutations; polling and task submission are short operations.
     const operation = management.then(() => handleRequest(message));
     management = operation.catch(() => {});

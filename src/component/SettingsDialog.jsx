@@ -1514,7 +1514,7 @@ function SettingsDialogBody() {
 
         <Card className="settings-card">
           <Details className="settings-details" titleClassName="settings-details-title" title={tr("Linux 沙盒", "Linux sandbox")} stack>
-            <p className="settings-api-url-hint">{tr("本地 Alpine Linux、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。", "Local Alpine Linux with a persistent disk and shared terminal. Disabled by default; enable and manage it in a separate page.")}</p>
+            <p className="settings-api-url-hint">{tr("本地 Linux（Alpine / Debian）、持久磁盘与共享终端。默认关闭，可在独立页面启用及管理。", "Local Linux (Alpine / Debian) with a persistent disk and shared terminal. Disabled by default; enable and manage it in a separate page.")}</p>
             <Button onPress={() => chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") })}>{tr("打开 Linux 沙盒 / Webshell", "Open Linux sandbox / Webshell")}</Button>
           </Details>
         </Card>
