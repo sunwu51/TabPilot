@@ -1,5 +1,5 @@
 const BASE = new URL('.', self.location.href).pathname;
-const CACHE = 'tabpilot-preview-v3';
+const CACHE = 'tabpilot-preview-v4';
 const STATIC = ['index.html', 'bridge.js', 'launcher.js', 'style.css'].map(name => BASE + name);
 const routes = new Map();
 function parse(value) {
@@ -14,7 +14,7 @@ self.addEventListener('activate', event => { event.waitUntil(Promise.all([self.c
 self.addEventListener('message', event => {
   if (event.data?.kind === 'tabpilot-route' && event.source?.id) {
     const old = routes.get(event.source.id);
-    if (event.ports[0]) { old?.channel?.close(); event.ports[0].postMessage({ kind: 'tabpilot-connected', version: 3 }); }
+    if (event.ports[0]) { old?.channel?.close(); event.ports[0].postMessage({ kind: 'tabpilot-connected', version: 4 }); }
     routes.set(event.source.id, { session: event.data.session, port: event.data.port, channel: event.ports[0] || old?.channel, seen: Date.now() });
     for (const [id, value] of routes) if (value.seen && Date.now() - value.seen > 60000) { value.channel?.close(); routes.delete(id); }
   }
@@ -85,7 +85,7 @@ async function proxy(request, route, client) {
             const bytes = new Uint8Array(size); let offset = 0;
             for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
             const text = new TextDecoder().decode(bytes).replace(/<meta\b[^>]*http-equiv\s*=\s*["']?content-security-policy[^>]*>/gi, '');
-            const injection = '<meta name="referrer" content="same-origin"><script src="' + BASE + 'bridge.js?v=3"></script>';
+            const injection = '<meta name="referrer" content="same-origin"><script src="' + BASE + 'bridge.js?v=4"></script>';
             const output = /<head\b[^>]*>/i.test(text) ? text.replace(/<head\b[^>]*>/i, match => match + injection) : injection + text;
             settled = true; resolve(new Response(output, response));
           } else stream?.close();
@@ -93,6 +93,6 @@ async function proxy(request, route, client) {
         }
       } catch (error) { finish(error); }
     };
-    client.channel.postMessage({ kind: 'tabpilot-http', id, ...route, method: request.method, headers: [...request.headers], body }, [channel.port2, ...(body ? [body] : [])]);
+    client.channel.postMessage({ kind: 'tabpilot-http', id, session: route.session, port: route.port, path: route.path, method: request.method, headers: [...request.headers], body }, [channel.port2, ...(body ? [body] : [])]);
   });
 }

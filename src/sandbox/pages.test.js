@@ -8,7 +8,7 @@ it('restricts external connections to top-level preview documents', () => {
   for (const url of ['https://evil.example/', 'https://sunwu51.github.io/TabPilot/preview-evil/', 'http://sunwu51.github.io/TabPilot/preview/']) expect(isPagesSender({ url, frameId: 0 })).toBe(false);
   expect(isPagesSender({ url: PAGES_PREVIEW_URL, frameId: 1 })).toBe(false);
   const link = new URL(pagesLaunchUrl('extension', { id: 'id', token: 'secret' }, 8080, '/a?x=1'));
-  expect(link.search).toBe('?v=3');
+  expect(link.search).toBe('?v=4');
   expect(new URLSearchParams(link.hash.slice(1)).get('path')).toBe('/a?x=1');
   expect(() => pagesLaunchUrl('extension', {}, 0)).toThrow();
 });
