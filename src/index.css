@@ -38,6 +38,11 @@ html, body, #root {
   overflow: auto;
 }
 
+.tab-manager-panel {
+  scrollbar-width: thin;
+  scrollbar-color: #6b7280 #f3f4f6;
+}
+
 /* Ensure selected tab button stays above panel to hide the border overlap */
 .tabs-button-selected {
   z-index: 2;
