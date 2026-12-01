@@ -43,6 +43,21 @@ afterEach(() => {
 });
 
 describe("SettingsDialog model forms", () => {
+  it("does not claim unrelated sandbox runtime messages while settings stay open", async () => {
+    resetChromeMock({});
+    render(<LocaleProvider><SettingsDialog /></LocaleProvider>);
+    await screen.findByText(/^(快捷入口|Quick Access)$/);
+    const listeners = chrome.runtime.onMessage.addListener.mock.calls.map(([listener]) => listener);
+    expect(listeners.length).toBeGreaterThan(0);
+    for (const type of ["sandbox_manager", "sandbox_host"]) {
+      for (const listener of listeners) {
+        const response = listener({ type, action: "status" });
+        expect(response?.then).toBeUndefined();
+        expect(response).not.toBe(true);
+      }
+    }
+  });
+
   it("does not duplicate the LLM edit form when the image edit form re-renders", async () => {
     resetChromeMock({
       llmConfig: {

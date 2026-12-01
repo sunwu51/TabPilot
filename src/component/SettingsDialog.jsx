@@ -209,7 +209,10 @@ function SettingsDialogBody() {
   }, []);
 
   useEffect(() => {
-    const handleMessage = async (message) => {
+    // An async listener returns a Promise even for unrelated messages. Chrome
+    // treats its resolved undefined as a response and races the actual handler
+    // (including sandbox manager/host requests from other extension pages).
+    const handleMessage = (message) => {
       if (message?.type !== "openai_subscription_oauth_completed") return;
       setOpenAiLoginPending(false);
       if (message.success === false) {
