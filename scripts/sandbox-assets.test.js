@@ -1,8 +1,10 @@
 // @vitest-environment node
-import { readFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { describe, expect, it } from 'vitest';
-import { extractWorkers } from './sandbox-assets.mjs';
+import { buildSandboxAssets, extractWorkers } from './sandbox-assets.mjs';
 
 describe('pinned unkernel CSP adapter', () => {
   it('extracts the actual package workers including the nested CPU worker', async () => {
@@ -16,5 +18,16 @@ describe('pinned unkernel CSP adapter', () => {
   });
   it('fails closed when the upstream worker layout changes', () => {
     expect(() => extractWorkers('export const changed = true;')).toThrow('expected exactly 3');
+  });
+  it('bundles executable assets without downloading or bundling distro data', async () => {
+    const out = await mkdtemp(join(tmpdir(), 'sandbox-assets-'));
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = () => { throw new Error('Build must not download images'); };
+    try {
+      await buildSandboxAssets(out);
+      expect((await stat(join(out, 'sandbox/unkernel.wasm'))).size).toBeGreaterThan(1000000);
+      await expect(stat(join(out, 'sandbox/distros'))).rejects.toMatchObject({ code: 'ENOENT' });
+      expect(await readFile(join(out, 'sandbox/NOTICE.txt'), 'utf8')).toContain('debian.erofs');
+    } finally { globalThis.fetch = originalFetch; await rm(out, { recursive: true, force: true }); }
   });
 });

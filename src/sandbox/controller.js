@@ -1,6 +1,7 @@
+import { loadDistroImage } from './images';
 import { parseListeningPorts } from './listeningPorts';
 import {
-  SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, sandboxDisk, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS,
+  SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, sandboxDisk, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS,
   SANDBOX_MAX_FILE_BYTES, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
   sandboxTimeoutMs, validateSandboxOperation, base64ToBytes, bytesToBase64
 } from '../api/sandbox/shared';
@@ -81,23 +82,27 @@ export class SandboxController {
     this.touch();
     this.bootAbort = new AbortController();
     this.booting = (async () => {
-      const timer = setTimeout(() => this.bootAbort.abort(new Error('Sandbox boot timed out')), SANDBOX_BOOT_TIMEOUT_MS);
+      let timer;
       try {
         const sdk = this.sdk = await this.loadSdk();
         const support = await sdk.checkSupport();
         if (!support.ok) throw new Error(`Linux sandbox requires Chrome / Edge 137+ with WebAssembly JSPI. ${support.problems?.join('; ') || ''}`);
         await this.acquireDiskLock();
-        // Blob URLs support the SDK's strict Range reads on extension origins too.
-        const response = await fetch(this.assetUrl(`sandbox/distros/${this.settings.distro}.erofs`), { signal: this.bootAbort.signal });
-        if (!response.ok) throw new Error(`Bundled ${SANDBOX_DISTROS[this.settings.distro]} image is unavailable`);
-        this.imageUrl = URL.createObjectURL(await response.blob());
+        const reportProgress = progress => { this.progress = progress; this.broadcast({ kind: 'state', state: 'booting', progress }); };
+        const image = await loadDistroImage(this.settings.distro, {
+          signal: AbortSignal.any([this.bootAbort.signal, AbortSignal.timeout(SANDBOX_IMAGE_TIMEOUT_MS)]),
+          onProgress: reportProgress
+        });
+        // Blob URLs preserve strict Range reads without loading cached bytes over the network.
+        this.imageUrl = URL.createObjectURL(image);
+        timer = setTimeout(() => this.bootAbort.abort(new Error('Sandbox boot timed out')), SANDBOX_BOOT_TIMEOUT_MS);
         const vm = await sdk.createKernel({
           worker: true, cpus: 1, memoryMiB: this.settings.memoryMiB, jit: true,
           distro: this.imageUrl,
           disks: [{ kind: 'data', template: 'bundled', ...sandboxDisk(this.settings.distro), size: 2 * 1024 ** 3 }],
           ...(this.settings.networkEnabled ? { net: { kind: 'net', backend: { kind: 'wisp', servers: this.settings.wispUrl } } } : {}),
           signal: this.bootAbort.signal,
-          onProgress: progress => { this.progress = progress; this.broadcast({ kind: 'state', state: 'booting', progress }); },
+          onProgress: reportProgress,
           onDiskError: (_index, error) => { this.error = `Disk write failed: ${error.message}`; },
           log: message => { console.debug('[sandbox]', message); }
         });

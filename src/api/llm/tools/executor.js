@@ -8,7 +8,7 @@ import {
 } from "../core/constants";
 import { executeImageEdit, executeImageGeneration } from "./builtins/imageApi";
 import { _execSandboxExec, _execSandboxReadFile, _execSandboxWriteFile } from "./builtins/sandbox";
-import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_TOOL_NAMES, sandboxTimeoutMs } from "../../sandbox/shared";
+import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, SANDBOX_TOOL_NAMES, sandboxTimeoutMs } from "../../sandbox/shared";
 
 import { withTimeout } from "./builtins/_shared";
 import {
@@ -169,7 +169,7 @@ export async function executeTool(name, args, mcpRegistry = [], options = {}) {
 }
 
 export function getBuiltinToolTimeoutSeconds(name, args = {}) {
-  if (SANDBOX_TOOL_NAMES.includes(name)) return (SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args?.timeoutMs) + 30000) / 1000;
+  if (SANDBOX_TOOL_NAMES.includes(name)) return (SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args?.timeoutMs) + 30000) / 1000;
   if (name === "run_macro") return RUN_MACRO_TOOL_TIMEOUT_SECONDS;
   if (name === "image_gen" || name === "image_edit") return 900;
   if (name === "dom_wait" || name === "tab_wait") return 12;

@@ -77,7 +77,7 @@ async function handleRequest(message) {
   if (!settings.enabled) throw new Error('Linux sandbox is disabled in settings');
   if (['ensure', 'submit', 'preview', 'list_files'].includes(message.action)) {
     await ensureSandboxHost(settings);
-    if (message.action === 'list_files') return hostRequest('list_files', { path: message.path });
+    if (message.action === 'list_files') return { ready: true };
     if (message.action === 'ensure') return { ready: true };
     if (message.action === 'preview') {
       if (!Number.isInteger(message.port) || message.port < 1 || message.port > 65535) throw new Error('Invalid guest port');
@@ -111,7 +111,9 @@ export function registerSandboxBackground() {
     // Serialise lifecycle mutations; polling and task submission are short operations.
     const operation = management.then(() => handleRequest(message));
     management = operation.catch(() => {});
-    operation.then(sendResponse, error => sendResponse({ error: error.message }));
+    // Listing can wake the VM and download an image; keep status and shutdown responsive.
+    const response = message.action === 'list_files' ? operation.then(() => hostRequest('list_files', { path: message.path })) : operation;
+    response.then(sendResponse, error => sendResponse({ error: error.message }));
     return true;
   });
 }

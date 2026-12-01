@@ -8,6 +8,7 @@ export const SANDBOX_IDLE_MS = 10 * 60 * 1000;
 export const SANDBOX_MAX_FILE_BYTES = 1024 * 1024;
 export const SANDBOX_MAX_OUTPUT_BYTES = 512 * 1024;
 export const SANDBOX_BOOT_TIMEOUT_MS = 120000;
+export const SANDBOX_IMAGE_TIMEOUT_MS = 300000;
 
 export function normalizeSandboxSettings(value = {}) {
   const settings = { ...SANDBOX_DEFAULT_SETTINGS, ...value };

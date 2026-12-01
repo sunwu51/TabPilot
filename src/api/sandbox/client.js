@@ -1,5 +1,5 @@
 /* global chrome */
-import { SANDBOX_BOOT_TIMEOUT_MS, sandboxTimeoutMs } from './shared';
+import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, sandboxTimeoutMs } from './shared';
 
 export async function sandboxRequest(action, payload = {}) {
   const response = await chrome.runtime.sendMessage({ ...payload, type: 'sandbox_manager', action });
@@ -12,7 +12,7 @@ export async function runSandboxOperation(action, args = {}, { onTask } = {}) {
   const requestId = crypto.randomUUID();
   const { task } = await sandboxRequest('submit', { operation: action, args, requestId });
   onTask?.(task);
-  const deadline = Date.now() + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args.timeoutMs) + 15000;
+  const deadline = Date.now() + SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args.timeoutMs) + 15000;
   while (Date.now() < deadline) {
     const { task: current } = await sandboxRequest('task', { requestId });
     if (current.state === 'completed') {

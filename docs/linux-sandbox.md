@@ -1,6 +1,8 @@
 # Linux 沙盒首版
 
-用 Node.js 24+ 安装依赖并执行 `npm run build`，然后在 Chrome / Edge 的扩展管理页加载 `dist/`。首次构建从 unkernel 的固定版本 Release 下载 Alpine（约 4 MB）和 Debian（约 78 MB）镜像并校验大小和 SHA-256，后续构建复用缓存。镜像来自 `https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce/{alpine,debian}.erofs`，校验值对应同一 Release 的 `distros.json`。浏览器运行时只读取随扩展打包的内核和镜像。
+用 Node.js 24+ 安装依赖并执行 `npm run build`，然后在 Chrome / Edge 的扩展管理页加载 `dist/`。JS、Worker 和 WASM 内核随扩展打包；构建不下载或打包 `.erofs` 镜像。首次启动选中的系统时，扩展下载 Alpine（约 4 MB）或 Debian（约 78 MB），校验大小和 SHA-256 后缓存到 OPFS。镜像来自 `https://github.com/pithings/unkernel/releases/download/v0.3.0-261129-61519ce/{alpine,debian}.erofs`，校验值固定为同一 Release 的 `distros.json`。下载使用浏览器网络，独立于来宾的 Wisp 联网开关。
+
+镜像缓存按 SDK 版本、系统和 SHA-256 区分，每次启动复查完整性；有效缓存可离线使用。缓存损坏会重新下载，下载失败或取消会删除未完成文件，点击重连即可重试。界面显示下载及校验进度；手动关机可取消下载。恢复出厂清空系统数据盘和 Skills，但保留只读镜像缓存，避免重复下载。
 
 设置中的 **Linux 沙盒** 位于 **快捷入口** 下方，默认折叠。打开 Webshell，勾选启用并保存，首次开机后会出现终端。设置和 Webshell 均提供中英文文案。Agent 可以通过 `sandbox` 工具组执行命令、读文件、写文件，无需审批。文件路径属于来宾 Linux。三个工具均不向定时任务或外部 MCP 开放。
 
@@ -20,7 +22,7 @@ Agent 的沙盒工具结果包含 `listeningPorts`（监听地址和对应的 `p
 
 ### 执行超时
 
-普通内置工具的默认 10 秒超时不适用于沙盒工具。沙盒命令默认 60 秒，`timeoutMs` 最长 600000 毫秒；计时从启动来宾后的命令执行阶段开始。首次开机另有 120 秒预算，命令完成后还需同步磁盘。调用方轮询任务状态，外层超时预算包含开机、执行和收尾时间。命令超时会通过 AbortSignal 取消来宾进程，不只是停止等待结果。关闭 UI 不会取消任务。
+普通内置工具的默认 10 秒超时不适用于沙盒工具。沙盒命令默认 60 秒，`timeoutMs` 最长 600000 毫秒；计时从启动来宾后的命令执行阶段开始。镜像获取另有 5 分钟预算，之后开机另有 120 秒预算，命令完成后还需同步磁盘。调用方轮询任务状态，外层超时预算包含镜像下载、开机、执行和收尾时间。命令超时会通过 AbortSignal 取消来宾进程，不只是停止等待结果。关闭 UI 不会取消任务。
 
 ### HTTP / WebSocket 端口预览
 
