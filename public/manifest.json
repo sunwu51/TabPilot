@@ -34,6 +34,9 @@
   "optional_permissions": [
     "downloads"
   ],
+  "externally_connectable": {
+    "matches": ["https://sunwu51.github.io/TabPilot/preview/*"]
+  },
   "commands": {
     "pin-current-tab": {
       "suggested_key": {

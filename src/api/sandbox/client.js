@@ -17,9 +17,10 @@ export async function runSandboxOperation(action, args = {}, { onTask } = {}) {
     const { task: current } = await sandboxRequest('task', { requestId });
     if (current.state === 'completed') {
       const { ports } = await sandboxRequest('ports').catch(() => ({ ports: [] }));
-      return { ...current.result, requestId, previewUrlTemplate: chrome.runtime.getURL('sandbox-preview.html#/PORT/'),
-        listeningPorts: ports.map(item => ({ ...item, previewUrl: chrome.runtime.getURL('sandbox-preview.html#/' + item.port + '/') })),
-        accessNote: 'Guest localhost is separate from your machine. Open previewUrl in the browser with TabPilot installed. Append the guest path/query after #/PORT/; only HTTP/WebSocket is proxied. This is not a public Internet URL.' };
+      const { url: template } = await sandboxRequest('pages_preview', { port: 'PORT' });
+      return { ...current.result, requestId, previewUrlTemplate: template,
+        listeningPorts: ports.map(item => ({ ...item, previewUrl: template.replace('port=PORT', 'port=' + item.port), localPreviewUrl: chrome.runtime.getURL('sandbox-preview.html?local=1#/' + item.port + '/') })),
+        accessNote: 'Guest localhost is separate from your machine. Use previewUrl for a top-level HTTPS page in this browser with TabPilot installed. The link contains a private session capability: do not publish it. Replace port=PORT in previewUrlTemplate; change its encoded path parameter for guest paths/query. GitHub Pages serves the static proxy program; HTTP/WebSocket traffic stays inside this browser. This is not a public Internet tunnel. An open preview keeps the VM awake.' };
     }
     if (current.state === 'failed' || current.state === 'cancelled') return { error: current.error, code: current.code, requestId };
     await new Promise(resolve => setTimeout(resolve, 350));

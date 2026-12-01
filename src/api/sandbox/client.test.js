@@ -10,12 +10,13 @@ it('returns real preview links and distinguishes browser access from guest local
     sendMessage: async ({ action }) => ({
       submit: { task: { state: 'queued' } },
       task: { task: { state: 'completed', result: { exitCode: 0, stdout: 'ready' } } },
+      pages_preview: { url: 'https://sunwu51.github.io/TabPilot/preview/#port=PORT' },
       ports: { ports: [{ port: 8080, bindings: [{ family: 'IPv4', address: '0.0.0.0' }] }] }
     })[action]
   } });
   const result = await runSandboxOperation('exec', { command: 'echo ready' });
   expect(result).toMatchObject({ exitCode: 0, stdout: 'ready',
-    previewUrlTemplate: base + 'sandbox-preview.html#/PORT/',
-    listeningPorts: [{ port: 8080, previewUrl: base + 'sandbox-preview.html#/8080/' }] });
-  expect(result.accessNote).toContain('not a public Internet URL');
+    previewUrlTemplate: 'https://sunwu51.github.io/TabPilot/preview/#port=PORT',
+    listeningPorts: [{ port: 8080, previewUrl: 'https://sunwu51.github.io/TabPilot/preview/#port=8080' }] });
+  expect(result.accessNote).toContain('not a public Internet tunnel');
 });

@@ -59,7 +59,7 @@ export default function PortsPanel({ running, enabled }) {
     setInput('');
   };
   const copy = async port => {
-    try { await navigator.clipboard.writeText(urlFor(port)); setCopied(port); setError(''); }
+    try { const { url } = await sandboxRequest('pages_preview', { port }); await navigator.clipboard.writeText(url); setCopied(port); setError(''); }
     catch (error) { setError(error.message); }
   };
   const rows = [...new Set([...ports.map(item => item.port), ...manual])].sort((a,b) => a-b);
@@ -71,6 +71,7 @@ export default function PortsPanel({ running, enabled }) {
       const info = ports.find(item => item.port === port);
       return <div className="sandbox-port-row" key={port}><span className={'sandbox-port-dot' + (info ? ' is-live' : '')} aria-hidden="true" /><div className="sandbox-port-info"><div><code>:{port}</code>{SERVICES[port] && <span className="sandbox-port-service">{SERVICES[port]}</span>}<span className="sandbox-port-state">{info ? L('监听中', 'Listening') : L('未检测到监听', 'Not detected')}</span></div><span className="sandbox-port-address">{info ? info.bindings.map(binding => binding.family === 'IPv6' ? '[' + binding.address + ']' : binding.address).join(' · ') : L('手动保存的端口', 'Manually saved port')}</span></div><div className="sandbox-port-actions"><button onClick={() => copy(port)} disabled={!enabled}>{copied === port ? L('已复制', 'Copied') : L('复制链接', 'Copy link')}</button><a className={'sandbox-port-open' + (!enabled ? ' is-disabled' : '')} href={enabled ? urlFor(port) : undefined} target="_blank" rel="noreferrer" aria-disabled={!enabled}>{L('打开', 'Open')} <span aria-hidden="true">↗</span></a>{manual.includes(port) && <button className="sandbox-port-remove" aria-label={L('移除保存的端口', 'Remove saved port') + ' ' + port} onClick={() => saveManual(manual.filter(value => value !== port))}>×</button>}</div></div>;
     })}</div>
+    <details className="sandbox-port-manual"><summary>{L('本地备用预览', 'Local fallback preview')}</summary>{rows.map(port => <p key={port}><a href={chrome.runtime.getURL('sandbox-preview.html?local=1' + previewRoute(port))} target="_blank" rel="noreferrer">:{port} ↗</a></p>)}</details>
     <details className="sandbox-port-manual"><summary>{L('手动添加端口', 'Add a port manually')}</summary><form onSubmit={add}><input type="number" min="1" max="65535" placeholder="8080" aria-label={L('端口号', 'Port number')} value={input} onChange={event => setInput(event.target.value)} /><button type="submit">{L('添加', 'Add')}</button></form></details>
     <p className="sandbox-ports-note">{L('HTTP / WebSocket 通过预览链接访问；SSH、数据库等 TCP 服务仅显示监听状态。预览打开时沙盒保持唤醒。', 'Use preview links for HTTP / WebSocket. Other TCP services such as SSH and databases are listed for reference. An open preview keeps the sandbox awake.')}</p>
   </section>;

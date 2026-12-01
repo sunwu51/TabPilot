@@ -1,4 +1,5 @@
 import { guestHttp } from './previewHttp';
+import { attachPagesPreview } from './pagesHost';
 import { listFiles, exportFile } from './files';
 import { bridgeGuestWebSocket } from './guestWebSocket';
 /* global chrome */
@@ -36,6 +37,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 chrome.runtime.onConnect.addListener(port => {
+  if (port.name === 'sandbox-pages-preview') {
+    if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('service_worker.js')) { port.disconnect(); return; }
+    attachPagesPreview(host, port);
+    return;
+  }
   if (port.name === 'sandbox-export') {
     if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('webshell.html')) { port.disconnect(); return; }
     let started = false, disconnected = false;

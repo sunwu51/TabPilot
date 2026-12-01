@@ -1,4 +1,5 @@
 import { servePreview } from './preview';
+import { getPagesPreview, registerPagesPreview } from './pages';
 /* global chrome */
 import { SANDBOX_DEFAULT_SETTINGS, normalizeSandboxSettings } from './shared';
 
@@ -75,6 +76,7 @@ async function handleRequest(message) {
     return result;
   }
   if (!settings.enabled) throw new Error('Linux sandbox is disabled in settings');
+  if (message.action === 'pages_preview') return getPagesPreview(message.port, message.path || '/');
   if (['ensure', 'submit', 'preview', 'list_files'].includes(message.action)) {
     await ensureSandboxHost(settings);
     if (message.action === 'list_files') return { ready: true };
@@ -98,6 +100,7 @@ async function handleRequest(message) {
 }
 
 export function registerSandboxBackground() {
+  registerPagesPreview({ ensureHost: ensureSandboxHost, loadSettings });
   self.addEventListener('fetch', event => {
     const url = new URL(event.request.url);
     if (url.origin !== new URL(chrome.runtime.getURL('')).origin || !url.pathname.startsWith('/sandbox-ports/')) return;

@@ -44,6 +44,11 @@ async function start() {
   const route = parsePreviewLocation(location);
   port = route.port;
   const target = guestAddress(port, route.path);
+  if (!new URLSearchParams(location.search).has('local')) {
+    const { url } = await sandboxRequest('pages_preview', { port, path: target.pathname + target.search });
+    location.replace(url);
+    return;
+  }
   ({ token } = await sandboxRequest('preview', { port }));
   lease = chrome.runtime.connect({ name: 'sandbox-preview-lease' });
   lease.onDisconnect.addListener(() => { document.getElementById('status').textContent = 'Sandbox disconnected / 沙盒已断开，请刷新'; });
@@ -60,7 +65,7 @@ async function loadDocument(path) {
   html = await preparePreviewDocument(source, currentPath, port, guestPath => fetch(chrome.runtime.getURL('sandbox-ports/' + token + guestPath)), token);
   for (const channel of channels) channel.disconnect();
   frame.src = chrome.runtime.getURL('sandbox-ports/index.html?document=' + crypto.randomUUID());
-  history.replaceState(null, '', location.pathname + previewRoute(port, currentPath));
+  history.replaceState(null, '', location.pathname + '?local=1' + previewRoute(port, currentPath));
   document.getElementById('status').textContent = '';
 }
 

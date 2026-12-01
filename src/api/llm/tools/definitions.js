@@ -88,7 +88,7 @@ export const BUILTIN_TOOL_GROUPS = {
   schedule: "Scheduled tasks and reminders",
   images: "Image generation and editing",
   postdog: "HTTP request management",
-  sandbox: "Local Alpine Linux shell and persistent files (enable Linux sandbox in settings first)"
+  sandbox: "Local Linux shell (Alpine or Debian) and persistent files (enable Linux sandbox in settings first)"
 };
 
 const CODE_MODE_TAB_OUTPUT_GUIDE =
@@ -291,7 +291,7 @@ export function isPostdogToolName(toolName) {
 export const TOOLS = [
   {
     name: "sandbox_exec",
-    description: "Execute a shell command in the local persistent Linux sandbox (user-selected Alpine or Debian). Requires sandbox enabled in settings. No approval is needed. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Guest localhost is NOT the user machine localhost. To expose a guest HTTP/WebSocket service, keep it running in the background and give the user previewUrlTemplate from the result, replacing PORT with the listening port. The URL format is chrome-extension://<extension-id>/sandbox-preview.html#/PORT/path?query. Replace PORT with the listening port; append the guest path/query after it (for example #/8080/api?x=1 forwards /api?x=1). This URL works in the user's browser with this extension installed, not as a public Internet URL. Open that wrapper URL, never the internal sandbox-ports URL. The preview page proxies HTTP and WebSocket and keeps the VM awake while open. Results include listeningPorts with ready-to-use previewUrl values for currently detected listeners, plus requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
+    description: "Execute a shell command in the local persistent Linux sandbox (user-selected Alpine or Debian). Requires sandbox enabled in settings. No approval is needed. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Guest localhost is NOT the user machine localhost. To expose a guest HTTP/WebSocket service, keep it running in the background and give the user previewUrlTemplate from the result, replacing PORT with the listening port. The previewUrl is a top-level HTTPS GitHub Pages view bridged to the local extension. Use listeningPorts[].previewUrl directly. For previewUrlTemplate replace port=PORT with the port and set its encoded path parameter to the guest path/query. Links include private session capabilities; do not publish them. This works only in the browser with this extension installed and is not a public Internet tunnel. GitHub only serves static preview code; guest traffic stays in the browser. localPreviewUrl provides the iframe fallback. The preview page proxies HTTP and WebSocket and keeps the VM awake while open. Results include listeningPorts with ready-to-use previewUrl values for currently detected listeners, plus requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
     schema: {
       type: "object",
       properties: {
