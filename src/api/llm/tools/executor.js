@@ -7,8 +7,9 @@ import {
   RUN_MACRO_TOOL_TIMEOUT_SECONDS
 } from "../core/constants";
 import { executeImageEdit, executeImageGeneration } from "./builtins/imageApi";
-import { _execSandboxExec, _execSandboxReadFile, _execSandboxWriteFile } from "./builtins/sandbox";
-import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, SANDBOX_TOOL_NAMES, sandboxTimeoutMs } from "../../sandbox/shared";
+import { _execSkillLoad } from "./builtins/skills";
+import { _execSandboxExec, _execSandboxJob, _execSandboxReadFile, _execSandboxWriteFile } from "./builtins/sandbox";
+import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, SANDBOX_TOOL_NAMES, sandboxCallBudgetMs } from "../../sandbox/shared";
 
 import { withTimeout } from "./builtins/_shared";
 import {
@@ -169,7 +170,7 @@ export async function executeTool(name, args, mcpRegistry = [], options = {}) {
 }
 
 export function getBuiltinToolTimeoutSeconds(name, args = {}) {
-  if (SANDBOX_TOOL_NAMES.includes(name)) return (SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args?.timeoutMs) + 30000) / 1000;
+  if (SANDBOX_TOOL_NAMES.includes(name)) return (SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxCallBudgetMs(name === "sandbox_exec" ? "exec" : name === "sandbox_job" ? "job" : "file", args || {}) + 30000) / 1000;
   if (name === "run_macro") return RUN_MACRO_TOOL_TIMEOUT_SECONDS;
   if (name === "image_gen" || name === "image_edit") return 900;
   if (name === "dom_wait" || name === "tab_wait") return 12;
@@ -180,6 +181,8 @@ export function getBuiltinToolTimeoutSeconds(name, args = {}) {
 
 const BUILTIN_TOOL_HANDLERS = {
   sandbox_exec: _execSandboxExec,
+  sandbox_job: _execSandboxJob,
+  skill_load: _execSkillLoad,
   sandbox_read_file: _execSandboxReadFile,
   sandbox_write_file: _execSandboxWriteFile,
   tab_list: (args) => _execTabList(args),

@@ -67,11 +67,9 @@ import {
   buildSkillsSystemPrompt,
   loadAgentSkills,
   saveAgentSkills,
-  mergeBridgeToolDangerous,
-  mergeAgentSkillsServerUrl,
-  mergeLoadedSkills,
   mergeSkillEnabled
 } from "../../api/agent/skills";
+import { isSandboxEnabled, refreshSandboxSkills } from "../../api/agent/sandboxSkills";
 import ChatMessageList from "./ChatMessageList";
 import { AssistantTextBubble, AssistantThinkingBubble } from "./ChatMessage";
 import { hasVisibleText } from "./textVisibility";
@@ -190,11 +188,6 @@ import { findSubagentTemplateByToolName, filterSubagentMcpTools, normalizeSubage
 import { SESSION_IMAGE_UPLOADED_EVENT } from "../../api/supabase/images";
 import { streamTextComplete } from "../../api/llm/providers/textComplete";
 import { useI18n, useLocalizedDom, tr } from "../../i18n";
-import {
-  mergeMcpToolLists,
-  loadSkillsIndexFromSkillStation,
-  loadSkillStationTools
-} from "./panel/skills/skillsAdapter";
 
 // === Extracted JSX subcomponents (see ./panel/components/) ===
 import { InputCommandMenu } from "./panel/components/InputCommandMenu";
@@ -215,7 +208,6 @@ export { buildRewindRestoredAttachments, buildImageEditRewindHint };
 
 const CHAT_AUTO_FOLLOW_BOTTOM_THRESHOLD_PX = 80;
 const SESSION_KEYWORDS_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
-const SKILLS_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 const SESSION_LOCK_HEARTBEAT_MS = 10 * 1000;
 const STREAMING_BUBBLE_MIN_CHARS = 200;
 const REASONING_EFFORT_OPTIONS = [
@@ -529,7 +521,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   const [mcpTools, setMcpTools] = useState([]);   // MCP tools from connected servers
   const [agentSkills, setAgentSkills] = useState(EMPTY_AGENT_SKILLS);
   const [skillsLoading, setSkillsLoading] = useState(false);
-  const [skillStationTools, setSkillStationTools] = useState([]);
+  const [sandboxEnabled, setSandboxEnabled] = useState(false);
   const skillsRefreshInFlightRef = useRef(false);
   const [platformInfo, setPlatformInfo] = useState(null);
   const [showJumpToBottom, setShowJumpToBottom] = useState(false);
@@ -865,60 +857,31 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Skills live in the Linux sandbox. Opening the panel re-scans them (waking the sandbox if
+  // needed); later changes are picked up by the next message or the Refresh button.
   useEffect(() => {
     let disposed = false;
-    async function refreshSkills({ showLoading = false } = {}) {
-      if (disposed || skillsRefreshInFlightRef.current) return;
+    const syncEnabled = async () => { const enabled = await isSandboxEnabled(); if (!disposed) setSandboxEnabled(enabled); return enabled; };
+    const onStorage = (changes, area) => { if (area === "local" && changes.sandboxSettings) void syncEnabled(); };
+    chrome.storage.onChanged.addListener(onStorage);
+    (async () => {
+      const saved = await loadAgentSkills();
+      if (disposed) return;
+      setAgentSkills(saved);
+      if (!await syncEnabled() || disposed) return;
       skillsRefreshInFlightRef.current = true;
-      if (showLoading) setSkillsLoading(true);
-
-      let savedSkills = null;
+      setSkillsLoading(true);
       try {
-        savedSkills = await loadAgentSkills();
-        if (disposed) return;
-        setAgentSkills(savedSkills);
-        if (!savedSkills.serverUrl) {
-          setSkillStationTools([]);
-          return;
-        }
-
-        const [loadedSkills, loadedTools] = await Promise.all([
-          loadSkillsIndexFromSkillStation(savedSkills.serverUrl),
-          loadSkillStationTools(savedSkills.serverUrl, savedSkills.bridgeToolSettings)
-        ]);
-        if (disposed) return;
-
-        const refreshed = await saveAgentSkills(mergeLoadedSkills(
-          savedSkills,
-          savedSkills.serverUrl,
-          loadedSkills
-        ));
-        if (disposed) return;
-        setAgentSkills(refreshed);
-        setSkillStationTools(loadedTools);
+        const refreshed = await refreshSandboxSkills();
+        if (!disposed) setAgentSkills(refreshed);
       } catch (error) {
-        console.error("Failed to refresh skill-bridge data:", error);
-        if (!disposed && savedSkills?.serverUrl) {
-          const cleared = mergeLoadedSkills(savedSkills, savedSkills.serverUrl, []);
-          await saveAgentSkills(cleared);
-          setAgentSkills(cleared);
-          setSkillStationTools([]);
-        }
+        console.error("Failed to scan sandbox skills:", error);
       } finally {
         skillsRefreshInFlightRef.current = false;
-        if (showLoading && !disposed) setSkillsLoading(false);
+        if (!disposed) setSkillsLoading(false);
       }
-    }
-
-    void refreshSkills({ showLoading: true });
-    const intervalId = setInterval(() => {
-      void refreshSkills();
-    }, SKILLS_REFRESH_INTERVAL_MS);
-
-    return () => {
-      disposed = true;
-      clearInterval(intervalId);
-    };
+    })();
+    return () => { disposed = true; chrome.storage.onChanged.removeListener(onStorage); };
   }, []);
 
   useEffect(() => {
@@ -1093,7 +1056,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     };
   }, [messages.length]);
 
-  const combinedMcpTools = mergeMcpToolLists(mcpTools, skillStationTools);
+  const combinedMcpTools = mcpTools;
   const externalImageEditTool = findImageEditMcpTool(combinedMcpTools);
   const builtinImageEditTool = llmConfigInfo.imageToolsEnabled ? { name: "image_edit", _toolCallName: "image_edit" } : null;
   const imageEditTool = externalImageEditTool || builtinImageEditTool;
@@ -2633,6 +2596,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
   async function buildSystemPrompt(config = {}) {
     const memoryBlock = await formatProfileForSystemPrompt().catch(() => "");
+    // Pick up skills installed during the conversation, but never boot a sleeping VM just for a prompt.
+    const sandboxEnabledForPrompt = await isSandboxEnabled();
+    const skillsForPrompt = sandboxEnabledForPrompt ? await refreshSandboxSkills({ onlyIfRunning: true }).catch(() => agentSkills) : agentSkills;
     const platformBlock = buildPlatformSystemPrompt(platformInfo);
     const imageModelBlock = buildImageModelSystemPrompt(config);
     const currentSessionSystemPrompt = sessionSystemPrompt.trim()
@@ -2732,6 +2698,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       `- For time-sensitive questions, use web research capabilities in this priority order. First, use MCP discovery in exec to look for an available web search/fetch tool (for example names including web_search, search, web_fetch, fetch, browser_search, or similar) and use it to verify the answer from primary or authoritative sources.\n` +
       `- If no suitable MCP web tool is available, or its results are incomplete, use the model's built-in web_search capability when it is available.\n` +
       `- If neither MCP nor built-in web_search is available or sufficient, use tab/browser tools: open a search engine or official page with tab_open, inspect or extract it with tab_extract and DOM tools, and continue from the page contents.\n` +
+      `- Clean up after yourself: every tab you open with tab_open (or that a click/link opens) while researching is temporary. Remember the tab IDs you opened and close them with tab_close as soon as you have extracted what you need (before opening the next page, and once more before your final answer, batching IDs in one call). Keep a tab open only if the user asked for it or the page itself is the deliverable they should look at, and then say so. Never close tabs you did not open, such as the user's own tabs or the assistant page. When a research task is done there should be no leftover tabs from you.\n` +
       `- Do not stop after one tool when its results are incomplete, ambiguous, or lack primary sources. Combine MCP search/fetch, built-in web_search, and tab/browser inspection as needed to cross-check facts and obtain complete information.\n` +
       `- When answering time-sensitive or documentation/API questions after searching, include concise source context such as the site/document name and relevant dates or version notes when available. If verification fails, clearly say what could not be verified instead of guessing.\n` +
       `- Prefer primary sources for technical and product facts, especially official API documentation, release notes, model documentation, SDK docs, or standards documents. Use secondary sources only when primary sources are unavailable or to cross-check.\n` +
@@ -2748,7 +2715,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       `- If a tool returns an audio URL and you want to show it to the user for direct playback, output exactly <audio controls src="https://example.com/audio.mp3"></audio>. Only use http or https audio URLs in this tag.\n` +
       `- Respond in the same language as the user.` +
       currentSessionSystemPrompt +
-      buildSkillsSystemPrompt(agentSkills) +
+      buildSkillsSystemPrompt(skillsForPrompt, { sandboxEnabled: sandboxEnabledForPrompt }) +
       memoryBlock
     );
   }
@@ -2882,28 +2849,6 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     setShowAttachMenu(prev => !prev);
   }
 
-  function handleSkillsServerUrlChange(serverUrl) {
-    setAgentSkills(prev => {
-      const next = mergeAgentSkillsServerUrl(prev, serverUrl);
-      void saveAgentSkills(next);
-      return next;
-    });
-    setSkillStationTools([]);
-  }
-
-  function handleBridgeToolDangerousChange(toolName, dangerous) {
-    setAgentSkills(prev => {
-      const next = mergeBridgeToolDangerous(prev, toolName, dangerous);
-      void saveAgentSkills(next);
-      void loadSkillStationTools(next.serverUrl, next.bridgeToolSettings)
-        .then(setSkillStationTools)
-        .catch((error) => {
-          console.error("Failed to refresh skill-bridge tools:", error);
-        });
-      return next;
-    });
-  }
-
   function handleSkillEnabledChange(skillPath, enabled) {
     setAgentSkills(prev => {
       const next = mergeSkillEnabled(prev, skillPath, enabled);
@@ -2912,28 +2857,19 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     });
   }
 
-  async function handleLoadSkills(serverUrlInput) {
-    const serverUrl = String(serverUrlInput || agentSkills.serverUrl || "").trim();
-    if (!serverUrl) {
-      toast.error(tr("请先填写 skill-bridge 地址", "Enter the skill-bridge URL first"));
-      return;
-    }
-
+  async function handleLoadSkills() {
+    if (skillsRefreshInFlightRef.current) return;
+    skillsRefreshInFlightRef.current = true;
     setSkillsLoading(true);
     try {
-      const [loadedSkills, loadedTools] = await Promise.all([
-        loadSkillsIndexFromSkillStation(serverUrl),
-        loadSkillStationTools(serverUrl, agentSkills.bridgeToolSettings)
-      ]);
-      const next = mergeLoadedSkills(agentSkills, serverUrl, loadedSkills);
-      const saved = await saveAgentSkills(next);
-      setAgentSkills(saved);
-      setSkillStationTools(loadedTools);
-      toast.success(tr(`已加载 ${saved.skills.length} 个 skill`, `Loaded ${saved.skills.length} skills`));
+      const refreshed = await refreshSandboxSkills();
+      setAgentSkills(refreshed);
+      toast.success(tr(`已发现 ${refreshed.skills.length} 个 skill`, `Found ${refreshed.skills.length} skills`));
     } catch (error) {
-      console.error("Failed to load skills index:", error);
-      toast.error(tr(`Skills 加载失败: ${error.message || String(error)}`, `Failed to load skills: ${error.message || String(error)}`));
+      console.error("Failed to scan sandbox skills:", error);
+      toast.error(tr(`Skills 扫描失败: ${error.message || String(error)}`, `Failed to scan skills: ${error.message || String(error)}`));
     } finally {
+      skillsRefreshInFlightRef.current = false;
       setSkillsLoading(false);
     }
   }
@@ -3429,7 +3365,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const activeToolNames = getActiveToolNamesForSession(targetSessionId, config);
-    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
+    const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_job", "skill_load", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
     const runMcpTools = scheduledRunId && scheduledJobRef.current?.allowDangerousTools !== true ? combinedMcpTools.filter(tool => !tool._dangerous) : combinedMcpTools;
     const agentHooks = await loadAgentHooks();
     const abort = streamChat({ ...config, ...(requestData.request || {}) }, requestMessages, {
@@ -3566,7 +3502,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               let permissionDenied = false;
               const resolvedToolCall = { ...toolCall, args };
               if (scheduledRunId) {
-                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_read_file", "sandbox_write_file"];
+                const blocked = ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_job", "skill_load", "sandbox_read_file", "sandbox_write_file"];
                 if (blocked.includes(toolCall.name)) return { error: "Interactive tools are unavailable during scheduled runs", code: "UNATTENDED_TOOL_BLOCKED" };
                 const dangerous = getDangerousToolMeta(resolvedToolCall);
                 if (dangerous && scheduledJobRef.current?.allowDangerousTools !== true) return { error: "This scheduled job does not allow dangerous tools", code: "UNATTENDED_TOOL_BLOCKED" };
@@ -4323,7 +4259,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   }
 
   function getFilteredSlashCommands(inputText = input) {
-    return filterSlashCommands(SLASH_COMMANDS, agentSkills.skills, selectedMentionSkills, inputText, t);
+    return filterSlashCommands(SLASH_COMMANDS, sandboxEnabled ? agentSkills.skills : [], selectedMentionSkills, inputText, t);
   }
 
   function selectMentionTab(tab) {
@@ -5432,10 +5368,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 <SkillsConfig
                   agentSkills={agentSkills}
                   loading={skillsLoading}
-                  skillToolConnected={skillStationTools.length > 0}
-                  skillBridgeTools={skillStationTools}
-                  onServerUrlChange={handleSkillsServerUrlChange}
-                  onBridgeToolDangerousChange={handleBridgeToolDangerousChange}
+                  sandboxEnabled={sandboxEnabled}
                   onSkillEnabledChange={handleSkillEnabledChange}
                   onLoad={handleLoadSkills}
                 />

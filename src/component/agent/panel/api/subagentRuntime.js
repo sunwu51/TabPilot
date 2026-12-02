@@ -32,6 +32,7 @@ const SUBAGENT_SYSTEM_PROMPT = [
   "Complete the task autonomously using the available tools, then reply with a concise, self-contained final answer.",
   "Do not ask the user for clarification; make reasonable assumptions and state them briefly in your answer.",
   "You cannot create further sub-agents.",
+  "Close every browser tab you open with tab_open (tab_close) once you have the information you need, so no leftover tabs remain when you finish. Never close tabs you did not open.",
   "Respond in the same language as the task."
 ].join("\n");
 

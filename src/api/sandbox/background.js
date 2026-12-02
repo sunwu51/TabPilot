@@ -60,7 +60,7 @@ async function handleRequest(message) {
     const next = normalizeSandboxSettings(message.settings);
     if (exists && JSON.stringify(next) !== JSON.stringify(settings)) {
       const status = await hostRequest('status');
-      if (status.activeTasks || status.terminals || status.previews || status.transfers || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
+      if (status.activeTasks || status.runningJobs || status.terminals || status.previews || status.transfers || status.state === 'booting') throw new Error('Stop the sandbox before changing its settings');
       await hostRequest('shutdown');
       await chrome.offscreen.closeDocument();
     }

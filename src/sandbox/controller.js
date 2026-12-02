@@ -1,13 +1,16 @@
 import { loadDistroImage } from './images';
 import { parseListeningPorts } from './listeningPorts';
+import { ExecJob } from './jobs';
 import {
   SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, sandboxDisk, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS,
-  SANDBOX_MAX_FILE_BYTES, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
-  sandboxTimeoutMs, validateSandboxOperation, base64ToBytes, bytesToBase64
+  SANDBOX_MAX_FILE_BYTES, SANDBOX_SKILLS_DIR, SANDBOX_SKILLS_SCAN_SCRIPT, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
+  sandboxTimeoutMs, sandboxWaitMs, validateSandboxOperation, base64ToBytes, bytesToBase64
 } from '../api/sandbox/shared';
 
 const TASK_LIMIT = 20;
 const ACTIVE_LIMIT = 4;
+const JOB_RETAIN_LIMIT = 16;
+const JOB_RUNNING_LIMIT = 8;
 
 // The controller lives only in the offscreen document. No privileged extension APIs here.
 export class SandboxController {
@@ -16,6 +19,7 @@ export class SandboxController {
     this.settings = { ...SANDBOX_DEFAULT_SETTINGS };
     this.state = 'stopped';
     this.tasks = new Map();
+    this.jobs = new Map();
     this.ports = new Set();
     this.previews = new Set();
     this.transfers = new Set();
@@ -32,14 +36,16 @@ export class SandboxController {
   }
 
   touch() { this.lastActivity = this.now(); }
+  runningJobs() { return [...this.jobs.values()].filter(job => !job.finished); }
   activeTasks() { return [...this.tasks.values()].filter(task => ['queued', 'running'].includes(task.state)); }
   status() {
     return {
       state: this.state, error: this.error, progress: this.progress,
-      activeTasks: this.activeTasks().length, terminals: this.ports.size, previews: this.previews.size, transfers: this.transfers.size,
+      activeTasks: this.activeTasks().length, runningJobs: this.runningJobs().length, terminals: this.ports.size, previews: this.previews.size, transfers: this.transfers.size,
       memoryMiB: this.settings.memoryMiB, diskLimitBytes: 2 * 1024 ** 3, distro: SANDBOX_DISTROS[this.settings.distro],
       lastActivity: this.lastActivity,
-      tasks: [...this.tasks.values()].map(task => this.taskInfo(task, false))
+      tasks: [...this.tasks.values()].map(task => this.taskInfo(task, false)),
+      jobs: [...this.jobs.values()].map(job => job.info())
     };
   }
   taskInfo(task, includeResult = true) {
@@ -143,6 +149,7 @@ export class SandboxController {
     this.pty = null;
     this.ptyPromise = null;
     this.terminalHistory = '';
+    this.jobs.clear();
   }
 
   submit(operation, args, requestId) {
@@ -171,13 +178,26 @@ export class SandboxController {
   async runTask(task, args) {
     let timer;
     try {
+      if (task.operation === 'job') {
+        // Jobs live in this controller; managing them never boots a stopped VM.
+        task.state = 'running';
+        task.result = await this.runJobOperation(task, args);
+        task.state = 'completed';
+        return;
+      }
       const vm = await this.boot();
       if (task.abort.signal.aborted) throw new Error('Command cancelled');
       task.state = 'running';
+      if (task.operation === 'exec') {
+        task.result = await this.runExec(vm, task, args);
+        task.state = 'completed';
+        return;
+      }
       timer = setTimeout(() => { task.timedOut = true; task.abort.abort(); }, sandboxTimeoutMs(args.timeoutMs));
       const opts = { user: args.user || 'root', cwd: args.cwd, signal: task.abort.signal, maxBuffer: SANDBOX_MAX_OUTPUT_BYTES };
-      if (task.operation === 'exec') {
-        task.result = await vm.exec('/bin/sh', ['-lc', args.command], opts);
+      if (task.operation === 'skills_scan') {
+        const result = await vm.exec('/bin/sh', ['-c', SANDBOX_SKILLS_SCAN_SCRIPT], { ...opts, maxBuffer: 1024 * 1024 });
+        task.result = { root: SANDBOX_SKILLS_DIR, stdout: result.stdout };
       } else if (task.operation === 'read_file') {
         const result = await vm.exec('/bin/sh', ['-c', 'test -f "$1" || { echo "Not a regular file" >&2; exit 1; }; test "$(wc -c < "$1")" -le 1048576 || { echo "File exceeds 1 MiB" >&2; exit 1; }; cat -- "$1"', 'read-file', args.path], { ...opts, encoding: 'buffer', maxBuffer: SANDBOX_MAX_FILE_BYTES });
         if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr) || 'Unable to read file');
@@ -190,7 +210,7 @@ export class SandboxController {
       }
       if (task.abort.signal.aborted) throw new Error('Command cancelled');
       clearTimeout(timer);
-      // Commands return only once guest writes have reached the persistent disk.
+      // File operations return only once guest writes have reached the persistent disk.
       if (!await vm.sync({ timeout: 10000 })) throw new Error('Command finished but disk sync failed');
       task.state = 'completed';
     } catch (error) {
@@ -202,6 +222,51 @@ export class SandboxController {
       task.finishedAt = this.now();
       this.touch();
       this.trimTasks();
+    }
+  }
+
+  // Start the command as a job, wait up to yieldTimeMs, and hand back whatever it printed so far.
+  // A command that is still running keeps going; the caller polls it with the job operation.
+  async runExec(vm, task, args) {
+    if (this.runningJobs().length >= JOB_RUNNING_LIMIT) throw new Error(`Too many running jobs (maximum ${JOB_RUNNING_LIMIT}); stop one with sandbox_job kill`);
+    const interactive = args.interactive === true;
+    const proc = await vm.spawn('/bin/sh', ['-lc', args.command], { pty: false, user: args.user || 'root', cwd: args.cwd, signal: task.abort.signal });
+    const job = new ExecJob({
+      id: 'job_' + Math.random().toString(36).slice(2, 8), command: args.command, cwd: args.cwd, user: args.user || 'root',
+      proc, interactive, now: this.now, timeoutMs: sandboxTimeoutMs(args.timeoutMs, 600000, 3600000)
+    });
+    this.jobs.set(job.id, job);
+    this.trimJobs();
+    job.done.then(() => { this.touch(); if (this.vm === vm && !this.stopping) void vm.sync({ timeout: 10000 }).catch(() => {}); });
+    const onAbort = () => { void job.terminate(true); };
+    task.abort.signal.addEventListener('abort', onAbort, { once: true });
+    try { await job.wait(sandboxWaitMs(args.yieldTimeMs, args.background ? 1500 : 10000)); }
+    finally { task.abort.signal.removeEventListener('abort', onAbort); }
+    if (task.abort.signal.aborted) throw new Error('Command cancelled');
+    if (job.finished) { await job.done; if (!await vm.sync({ timeout: 10000 })) throw new Error('Command finished but disk sync failed'); }
+    return job.result();
+  }
+
+  async runJobOperation(task, args) {
+    if (args.action === 'list') return { jobs: [...this.jobs.values()].map(job => job.info()) };
+    const job = this.jobs.get(args.jobId);
+    if (!job) throw new Error(`Job ${args.jobId} not found (jobs are lost when the sandbox shuts down and only the latest ${JOB_RETAIN_LIMIT} are kept)`);
+    if (args.action === 'write') {
+      await job.write(args.input, { eof: args.eof === true });
+      await job.wait(sandboxWaitMs(args.waitMs, 1000), { onOutput: true });
+    } else if (args.action === 'kill') {
+      await job.terminate(args.force === true);
+    } else {
+      await job.wait(sandboxWaitMs(args.waitMs, 5000), { onOutput: true });
+    }
+    if (task.abort.signal.aborted) throw new Error('Command cancelled');
+    return job.result();
+  }
+
+  trimJobs() {
+    for (const [id, job] of this.jobs) {
+      if (this.jobs.size <= JOB_RETAIN_LIMIT) break;
+      if (job.finished) this.jobs.delete(id);
     }
   }
 
@@ -275,7 +340,7 @@ export class SandboxController {
   }
 
   async shutdown({ idle = false, destroy = false } = {}) {
-    if (idle && (this.activeTasks().length || this.ports.size || this.previews.size || this.transfers.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
+    if (idle && (this.activeTasks().length || this.runningJobs().length || this.ports.size || this.previews.size || this.transfers.size || this.booting || this.now() - this.lastActivity < SANDBOX_IDLE_MS)) return { busy: true };
     if (this.stopping) return this.stopping;
     this.stopping = this.performShutdown(destroy).finally(() => { this.stopping = null; });
     return this.stopping;
@@ -290,6 +355,7 @@ export class SandboxController {
     this.previews.clear();
     this.state = 'stopping';
     for (const task of this.activeTasks()) task.abort.abort();
+    await Promise.all(this.runningJobs().map(job => job.terminate(true)));
     if (this.booting) { this.bootAbort.abort(); await this.booting.catch(() => {}); }
     await Promise.all(this.activeTasks().map(task => task.promise));
     if (this.pty) await this.pty.close().catch(() => {});
@@ -315,6 +381,6 @@ export class SandboxController {
   }
 
   async checkIdle() {
-    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.ports.size && !this.previews.size && !this.transfers.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
+    if (!this.stopping && !this.booting && !this.activeTasks().length && !this.runningJobs().length && !this.ports.size && !this.previews.size && !this.transfers.size && this.now() - this.lastActivity >= SANDBOX_IDLE_MS) await this.onIdle();
   }
 }

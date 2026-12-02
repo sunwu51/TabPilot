@@ -2,9 +2,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SandboxController } from './controller';
 import { SANDBOX_IDLE_MS, SANDBOX_DISK, sandboxDisk } from '../api/sandbox/shared';
 
+// A controllable stand-in for unkernel's Subprocess (pty:false).
+export function fakeProc({ output = '', exitCode = 0, autoExit = true } = {}) {
+  const encoder = new TextEncoder();
+  let out, err, finish;
+  const stdout = new ReadableStream({ start(controller) { out = controller; if (output) controller.enqueue(encoder.encode(output)); } });
+  const stderr = new ReadableStream({ start(controller) { err = controller; } });
+  const ended = new Promise(resolve => { finish = resolve; });
+  const stdinChunks = [];
+  const proc = {
+    stdout, stderr, ended, stdinChunks, signals: [],
+    stdin: new WritableStream({ write(chunk) { stdinChunks.push(chunk); } }),
+    emit: text => out.enqueue(encoder.encode(text)),
+    exit(code = 0) { out.close(); err.close(); finish({ type: 'exit', code }); },
+    kill: vi.fn(signal => { proc.signals.push(signal); if (signal === 'SIGKILL' || signal === 'SIGTERM') { out.close(); err.close(); finish({ type: 'signal', signal: 9, coreDumped: false }); } }),
+    close: vi.fn(async () => {})
+  };
+  if (autoExit) queueMicrotask(() => proc.exit(exitCode));
+  return proc;
+}
+
 function fixture() {
   let time = 100;
   const vm = {
+    spawn: vi.fn(async () => fakeProc({ output: 'ok' })),
     exec: vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, signal: null })),
     sync: vi.fn(async () => true), stop: vi.fn(async () => {})
   };
@@ -50,25 +71,67 @@ describe('sandbox task ownership and durability', () => {
     host.submit('exec', { command: 'printf hello' }, 'same-request');
     host.submit('exec', { command: 'printf hello' }, 'same-request');
     await host.tasks.get('same-request').promise;
-    expect(vm.exec).toHaveBeenCalledTimes(1);
-    expect(vm.exec).toHaveBeenCalledWith('/bin/sh', ['-lc', 'printf hello'], expect.objectContaining({ user: 'root' }));
-    expect(host.getTask('same-request').task).toMatchObject({ state: 'completed', result: { stdout: 'ok' } });
+    expect(vm.spawn).toHaveBeenCalledTimes(1);
+    expect(vm.spawn).toHaveBeenCalledWith('/bin/sh', ['-lc', 'printf hello'], expect.objectContaining({ pty: false, user: 'root' }));
+    expect(host.getTask('same-request').task).toMatchObject({ state: 'completed', result: { status: 'exited', running: false, exitCode: 0, output: 'ok' } });
     expect(vm.sync).toHaveBeenCalled();
   });
 
-  it('aborts the guest process on command timeout instead of only rejecting the caller', async () => {
+  it('kills the guest process when the job timeout expires', async () => {
     vi.useFakeTimers();
     const { host, vm } = fixture();
-    let signal;
-    vm.exec.mockImplementation((_file, _args, opts) => new Promise((_resolve, reject) => {
-      signal = opts.signal;
-      signal.addEventListener('abort', () => reject(new Error('ABORTED')));
-    }));
-    host.submit('exec', { command: 'sleep 60', timeoutMs: 100 }, 'timeout');
+    const proc = fakeProc({ autoExit: false });
+    vm.spawn.mockResolvedValue(proc);
+    host.submit('exec', { command: 'sleep 60', timeoutMs: 100, yieldTimeMs: 5000 }, 'timeout');
     await vi.advanceTimersByTimeAsync(101);
     await host.tasks.get('timeout').promise;
-    expect(signal.aborted).toBe(true);
-    expect(host.getTask('timeout').task).toMatchObject({ state: 'cancelled', code: 'SANDBOX_TIMEOUT' });
+    expect(proc.signals).toContain('SIGKILL');
+    expect(host.getTask('timeout').task).toMatchObject({ state: 'completed', result: { status: 'timeout', running: false } });
+  });
+
+  it('returns partial output for a long command and lets it be polled, fed and killed as a job', async () => {
+    vi.useFakeTimers();
+    const { host, vm } = fixture();
+    const proc = fakeProc({ output: 'step 1\n', autoExit: false });
+    vm.spawn.mockResolvedValue(proc);
+    host.submit('exec', { command: 'apk add nodejs', yieldTimeMs: 200, interactive: true }, 'long');
+    await vi.advanceTimersByTimeAsync(250);
+    await host.tasks.get('long').promise;
+    const first = host.getTask('long').task.result;
+    expect(first).toMatchObject({ status: 'running', running: true, output: 'step 1\n' });
+    expect(host.status()).toMatchObject({ runningJobs: 1 });
+    expect(await host.shutdown({ idle: true })).toEqual({ busy: true });
+
+    proc.emit('step 2\n');
+    host.submit('job', { action: 'read', jobId: first.jobId, waitMs: 1000 }, 'poll');
+    await vi.advanceTimersByTimeAsync(300);
+    await host.tasks.get('poll').promise;
+    expect(host.getTask('poll').task.result).toMatchObject({ running: true, output: 'step 2\n' });
+
+    host.submit('job', { action: 'write', jobId: first.jobId, input: 'y\n', waitMs: 0 }, 'write');
+    await vi.advanceTimersByTimeAsync(10);
+    await host.tasks.get('write').promise;
+    expect(proc.stdinChunks).toEqual(['y\n']);
+
+    host.submit('job', { action: 'kill', jobId: first.jobId }, 'kill');
+    await vi.advanceTimersByTimeAsync(10);
+    await host.tasks.get('kill').promise;
+    expect(host.getTask('kill').task.result).toMatchObject({ running: false, status: 'killed' });
+    expect(proc.signals[0]).toBe('SIGTERM');
+    expect(host.status().runningJobs).toBe(0);
+  });
+
+  it('keeps only the unseen tail of oversized output and reports unknown jobs', async () => {
+    const { host, vm } = fixture();
+    vm.spawn.mockResolvedValue(fakeProc({ output: 'x'.repeat(50000) }));
+    host.submit('exec', { command: 'yes' }, 'big');
+    await host.tasks.get('big').promise;
+    const result = host.getTask('big').task.result;
+    expect(result.outputTruncated).toBe(true);
+    expect(result.output.length).toBeLessThan(31000);
+    host.submit('job', { action: 'read', jobId: 'job_missing' }, 'missing');
+    await host.tasks.get('missing').promise;
+    expect(host.getTask('missing').task).toMatchObject({ state: 'failed', error: expect.stringContaining('not found') });
   });
 
   it('cancels a queued task before starting its command', async () => {
@@ -76,7 +139,7 @@ describe('sandbox task ownership and durability', () => {
     host.submit('exec', { command: 'touch /root/file' }, 'cancel');
     host.cancel('cancel');
     await host.tasks.get('cancel').promise;
-    expect(vm.exec).not.toHaveBeenCalled();
+    expect(vm.spawn).not.toHaveBeenCalled();
     expect(host.getTask('cancel').task.state).toBe('cancelled');
   });
 
