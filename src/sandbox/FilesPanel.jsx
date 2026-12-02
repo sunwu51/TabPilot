@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { sandboxRequest } from '../api/sandbox/client';
 import { base64ToBytes } from '../api/sandbox/shared';
+import { Card } from '@sunwu51/camel-ui';
+import { UiButton, UiInput } from '../component/ui/Controls';
 import { tr as L } from '../i18n';
 
 const sizeLabel = bytes => bytes < 1024 ? `${bytes} B` : bytes < 1024 ** 2 ? `${(bytes / 1024).toFixed(1)} KiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`;
@@ -92,17 +94,17 @@ export default function FilesPanel({ enabled }) {
     }
   };
 
-  return <section className="sandbox-card sandbox-files" aria-label={L('文件导出', 'Export files')}>
-    <div className="sandbox-files-header"><div><h2>{L('文件导出', 'Export files')}</h2><p className="sandbox-muted">{L('浏览沙盒文件，选择单个文件下载。文件夹请先在终端打包为 zip。', 'Browse sandbox files and download a single file. Zip folders in the terminal first.')}</p></div><button disabled={!enabled || busy || downloading} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</button></div>
+  return <Card className="sandbox-card sandbox-files" aria-label={L('文件导出', 'Export files')}>
+    <div className="sandbox-files-header"><div><h2>{L('文件导出', 'Export files')}</h2><p className="sandbox-muted">{L('浏览沙盒文件，选择单个文件下载。文件夹请先在终端打包为 zip。', 'Browse sandbox files and download a single file. Zip folders in the terminal first.')}</p></div><UiButton disabled={!enabled || busy || downloading} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</UiButton></div>
     {error && <p className="sandbox-ports-error" role="alert">{error}</p>}
     {notice && <p className="sandbox-notice" role="status">{notice}</p>}
     {open && <>
-      <form className="sandbox-file-path" onSubmit={event => { event.preventDefault(); void browse(path); }}><input aria-label={L('目录路径', 'Directory path')} value={path} onChange={event => setPath(event.target.value)} disabled={busy || downloading} /><button disabled={busy || downloading}>{busy ? L('读取中…', 'Loading…') : L('前往', 'Go')}</button><button type="button" disabled={busy || downloading || !directory || directory.path === '/'} onClick={() => browse(directory.path.slice(0, directory.path.lastIndexOf('/')) || '/')}>{L('上级', 'Up')}</button></form>
+      <form className="sandbox-file-path" onSubmit={event => { event.preventDefault(); void browse(path); }}><UiInput size="sm" ariaLabel={L('目录路径', 'Directory path')} value={path} onChange={setPath} /><UiButton type="submit" disabled={busy || downloading}>{busy ? L('读取中…', 'Loading…') : L('前往', 'Go')}</UiButton><UiButton disabled={busy || downloading || !directory || directory.path === '/'} onClick={() => browse(directory.path.slice(0, directory.path.lastIndexOf('/')) || '/')}>{L('上级', 'Up')}</UiButton></form>
       <div className="sandbox-file-list" aria-busy={busy}>
-        {directory?.entries.map(entry => <div className={'sandbox-file-row' + (selected?.path === entry.path ? ' is-selected' : '')} key={entry.path}><span aria-hidden="true">{entry.type === 'directory' ? '▸' : '·'}</span><button disabled={busy || downloading || entry.type === 'special'} onClick={() => entry.type === 'directory' ? browse(entry.path) : setSelected(entry)} title={entry.name}>{entry.name}{entry.type === 'directory' ? '/' : ''}</button><span>{entry.type === 'file' ? sizeLabel(entry.size) : entry.type === 'directory' ? L('文件夹', 'Folder') : L('特殊文件', 'Special file')}</span></div>)}
+        {directory?.entries.map(entry => <div className={'sandbox-file-row' + (selected?.path === entry.path ? ' is-selected' : '')} key={entry.path}><span aria-hidden="true">{entry.type === 'directory' ? '▸' : '·'}</span><button className="sandbox-file-name" disabled={busy || downloading || entry.type === 'special'} onClick={() => entry.type === 'directory' ? browse(entry.path) : setSelected(entry)} title={entry.name}>{entry.name}{entry.type === 'directory' ? '/' : ''}</button><span>{entry.type === 'file' ? sizeLabel(entry.size) : entry.type === 'directory' ? L('文件夹', 'Folder') : L('特殊文件', 'Special file')}</span></div>)}
         {directory?.entries.length === 0 && <p className="sandbox-empty">{L('空文件夹', 'Empty folder')}</p>}
       </div>
-      <div className="sandbox-file-footer"><span>{downloading ? L('已传输', 'Transferred') + ' ' + sizeLabel(progress) : selected?.name || L('请选择一个文件', 'Select a file')}</span>{downloading ? <button onClick={() => transfer.current?.cancel()}>{L('取消下载', 'Cancel download')}</button> : <button className="sandbox-primary" disabled={!selected || busy || !enabled} onClick={download}>{L('下载选中文件', 'Download selected file')}</button>}</div>
+      <div className="sandbox-file-footer"><span>{downloading ? L('已传输', 'Transferred') + ' ' + sizeLabel(progress) : selected?.name || L('请选择一个文件', 'Select a file')}</span>{downloading ? <UiButton onClick={() => transfer.current?.cancel()}>{L('取消下载', 'Cancel download')}</UiButton> : <UiButton variant="primary" disabled={!selected || busy || !enabled} onClick={download}>{L('下载选中文件', 'Download selected file')}</UiButton>}</div>
     </>}
-  </section>;
+  </Card>;
 }

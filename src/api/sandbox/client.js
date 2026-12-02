@@ -1,5 +1,5 @@
 /* global chrome */
-import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, sandboxTimeoutMs } from './shared';
+import { SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS, sandboxCallBudgetMs } from './shared';
 
 export async function sandboxRequest(action, payload = {}) {
   const response = await chrome.runtime.sendMessage({ ...payload, type: 'sandbox_manager', action });
@@ -12,15 +12,18 @@ export async function runSandboxOperation(action, args = {}, { onTask } = {}) {
   const requestId = crypto.randomUUID();
   const { task } = await sandboxRequest('submit', { operation: action, args, requestId });
   onTask?.(task);
-  const deadline = Date.now() + SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxTimeoutMs(args.timeoutMs) + 15000;
+  const deadline = Date.now() + SANDBOX_IMAGE_TIMEOUT_MS + SANDBOX_BOOT_TIMEOUT_MS + sandboxCallBudgetMs(action, args) + 15000;
   while (Date.now() < deadline) {
     const { task: current } = await sandboxRequest('task', { requestId });
     if (current.state === 'completed') {
+      // Preview details only matter after commands, and only when something is listening.
+      if (!['exec', 'job'].includes(action)) return { ...current.result, requestId };
       const { ports } = await sandboxRequest('ports').catch(() => ({ ports: [] }));
+      if (!ports.length) return { ...current.result, requestId };
       const { url: template } = await sandboxRequest('pages_preview', { port: 'PORT' });
       return { ...current.result, requestId, previewUrlTemplate: template,
         listeningPorts: ports.map(item => ({ ...item, previewUrl: template.replace('port=PORT', 'port=' + item.port), localPreviewUrl: chrome.runtime.getURL('sandbox-preview.html?local=1#/' + item.port + '/') })),
-        accessNote: 'Guest localhost is separate from your machine. Use previewUrl for a top-level HTTPS page in this browser with TabPilot installed. The link contains a private session capability: do not publish it. Replace port=PORT in previewUrlTemplate; change its encoded path parameter for guest paths/query. GitHub Pages serves the static proxy program; HTTP/WebSocket traffic stays inside this browser. This is not a public Internet tunnel. An open preview keeps the VM awake.' };
+        accessNote: 'Guest localhost is separate from your machine. Give the user previewUrl (opens in the browser with TabPilot installed; it contains a private session capability, so do not publish it). It is not a public Internet tunnel. An open preview keeps the VM awake.' };
     }
     if (current.state === 'failed' || current.state === 'cancelled') return { error: current.error, code: current.code, requestId };
     await new Promise(resolve => setTimeout(resolve, 350));

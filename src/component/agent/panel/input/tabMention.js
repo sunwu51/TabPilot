@@ -68,7 +68,7 @@ export function buildInjectedUserText(text, injectionMeta) {
     `- tabId: ${tab.id}; title: ${tab.title || "未命名标签页"}; url: ${tab.url}`
   );
   const skillLines = (injectionMeta?.skills || []).map(skill =>
-    `- directoryName: ${skill.path}; name: ${skill.name || skill.path}; description: ${skill.description || ""}`
+    `- path: ${skill.path}; name: ${skill.name || skill.path}; description: ${skill.description || ""}`
   );
   const parts = [body];
   if (tabLines.length > 0) {
@@ -81,7 +81,7 @@ export function buildInjectedUserText(text, injectionMeta) {
   if (skillLines.length > 0) {
     parts.push(
       "",
-      "用户在输入框中明确选择了以下 skill。请优先使用这些 skill 来回答接下来的问题或完成任务；需要完整 workflow 时，使用 skill-bridge 的 get_skill_detail 读取对应 directoryName：",
+      "用户在输入框中明确选择了以下 skill。请优先使用这些 skill 来回答接下来的问题或完成任务；需要完整 workflow 时，使用 skill_load 工具按对应 path 读取完整的 SKILL.md：",
       ...skillLines
     );
   }

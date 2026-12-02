@@ -25,6 +25,7 @@ const TOOL_SELECTION_CORE_NAMES = new Set([
   "plan_create_for_session",
   "plan_update_for_session",
   "request_user_input",
+  "skill_load",
   "tab_list",
   "tab_get_active",
   "tab_extract",
@@ -291,17 +292,41 @@ export function isPostdogToolName(toolName) {
 export const TOOLS = [
   {
     name: "sandbox_exec",
-    description: "Execute a shell command in the local persistent Linux sandbox (user-selected Alpine or Debian). Requires sandbox enabled in settings. No approval is needed. Runs as root by default. Network is off unless the user configured a Wisp proxy. Shell state does not persist between commands; use cwd. Execution continues if the UI closes. Guest localhost is NOT the user machine localhost. To expose a guest HTTP/WebSocket service, keep it running in the background and give the user previewUrlTemplate from the result, replacing PORT with the listening port. The previewUrl is a top-level HTTPS GitHub Pages view bridged to the local extension. Use listeningPorts[].previewUrl directly. For previewUrlTemplate replace port=PORT with the port and set its encoded path parameter to the guest path/query. Links include private session capabilities; do not publish them. This works only in the browser with this extension installed and is not a public Internet tunnel. GitHub only serves static preview code; guest traffic stays in the browser. localPreviewUrl provides the iframe fallback. The preview page proxies HTTP and WebSocket and keeps the VM awake while open. Results include listeningPorts with ready-to-use previewUrl values for currently detected listeners, plus requestId for the Webshell task list. Not available to scheduled runs or external MCP clients.",
+    description: "Run a shell command in the local persistent Linux sandbox (Alpine or Debian; needs the sandbox enabled in settings; no approval needed; runs as root; /bin/sh -lc; shell state does not persist between calls, so use cwd). Long commands do NOT block: the call waits up to yieldTimeMs (default 10 s), returns the output printed so far, and a command that has not finished keeps running as a job (running:true plus jobId). Then call sandbox_job with that jobId to read new output (only unseen output is returned), send stdin, or kill it. Use background:true for servers, watchers, builds and package installs you do not need to wait for. A job is killed after timeoutMs (default 600000, max 3600000), so pass a larger timeoutMs for long-lived servers. stdin is closed by default; set interactive:true to answer prompts via sandbox_job write. Output is merged stdout+stderr; at most ~30000 characters come back per call (start and end are kept), so redirect noisy output to a file and read it with sandbox_read_file or tail. Prefer non-interactive flags (apk add -q, apt-get install -y, npm i --no-fund). Network is off unless the user configured a Wisp proxy. Guest localhost is NOT the user's localhost: to expose a guest HTTP/WebSocket service, keep it running as a background job and give the user listeningPorts[].previewUrl from the result (private capability link, works only in this browser with this extension; an open preview keeps the VM awake). Not available to scheduled runs or external MCP clients.",
     schema: {
       type: "object",
       properties: {
         command: { type: "string", description: "Command executed by /bin/sh -lc." },
         cwd: { type: "string", description: "Absolute Linux working directory." },
         user: { type: "string", description: "Linux username; defaults to root." },
-        timeoutMs: { type: "integer", minimum: 100, maximum: 600000, description: "Execution timeout excluding boot, default 60000 ms. Timeout kills the guest process." }
+        yieldTimeMs: { type: "integer", minimum: 0, maximum: 120000, description: "How long to wait for the command to finish before returning partial output and leaving it running as a job. Default 10000 (1500 with background:true)." },
+        background: { type: "boolean", description: "Return quickly (after about 1.5 s of output) and keep the command running as a job." },
+        interactive: { type: "boolean", description: "Keep stdin open so sandbox_job write can answer prompts. Default false (stdin is closed immediately)." },
+        timeoutMs: { type: "integer", minimum: 100, maximum: 3600000, description: "Whole-job time limit before it is killed. Default 600000." }
       },
       required: ["command"]
     }
+  },
+  {
+    name: "sandbox_job",
+    description: "Manage a command started by sandbox_exec that was still running (or list all jobs). action read: wait up to waitMs (default 5000) for new output or exit and return only output not seen yet; use this repeatedly to follow installs and builds. action write: send input (a string, include \n to press Enter) to stdin of an interactive:true job, optionally eof:true to close stdin, then return new output after waitMs (default 1000). action kill: SIGTERM then SIGKILL (force:true skips SIGTERM). action list: all jobs with status. Jobs end when the sandbox shuts down (it shuts down after 10 idle minutes with no running job). No approval is needed. Not available to scheduled runs or external MCP clients.",
+    schema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["read", "write", "kill", "list"] },
+        jobId: { type: "string", description: "The jobId returned by sandbox_exec. Not needed for list." },
+        input: { type: "string", description: "Text written to stdin for action write." },
+        eof: { type: "boolean", description: "Close stdin after writing (write only)." },
+        force: { type: "boolean", description: "Kill with SIGKILL immediately (kill only)." },
+        waitMs: { type: "integer", minimum: 0, maximum: 120000, description: "Maximum time to wait for new output or exit. Default 5000 for read, 1000 for write." }
+      },
+      required: ["action"]
+    }
+  },
+  {
+    name: "skill_load",
+    description: "Load the full SKILL.md of a skill installed in the Linux sandbox (~/.agents/skills). Pass the path (or name) shown in the Skills list of the system prompt. Returns the instructions plus the skill directory, so bundled scripts can be run with sandbox_exec (cwd = directory). Wakes the sandbox if it is asleep; no approval needed. Load a skill once per conversation. Not available to scheduled runs or external MCP clients.",
+    schema: { type: "object", properties: { path: { type: "string", description: "Skill path from the Skills list, e.g. \"web-design\"." }, name: { type: "string", description: "Skill name; used when path is not given." } } }
   },
   {
     name: "sandbox_read_file",
@@ -573,7 +598,7 @@ export const TOOLS = [
   },
   {
     name: "tab_open",
-    description: "Open a new browser tab with the given URL. By default focuses on the new tab. Returns tab metadata including lastAccessed when available.",
+    description: "Open a new browser tab with the given URL. By default focuses on the new tab. Returns tab metadata including lastAccessed when available. Tabs opened only to look something up are your responsibility: note the returned tabId and close it with tab_close when you are done with it (use active:false for background lookups so the user is not interrupted).",
     schema: {
       type: "object",
       properties: {
@@ -596,7 +621,7 @@ export const TOOLS = [
   },
   {
     name: "tab_close",
-    description: "Close one or more browser tabs by their IDs. Returns metadata for each tab before it was closed, including lastAccessed when available.",
+    description: "Close one or more browser tabs by their IDs. Use it to clean up tabs you opened for research once you have what you need; do not close tabs you did not open. Returns metadata for each tab before it was closed, including lastAccessed when available.",
     schema: {
       type: "object",
       properties: {
@@ -1576,7 +1601,7 @@ export function getBuiltinToolGroup(toolName) {
   if (name.startsWith("history_")) return "history";
   if (name.startsWith("download")) return "downloads";
   if (name.startsWith("postdog_")) return "postdog";
-  if (name.startsWith("sandbox_")) return "sandbox";
+  if (name.startsWith("sandbox_") || name === "skill_load") return "sandbox";
   if (IMAGE_TOOL_NAMES.has(name)) return "images";
   if (name.startsWith("memory_")) return "memory";
   if (name === "schedule_agent" || name === "list_scheduled" || name === "cancel_scheduled" || name === "clear_completed_scheduled" || name === "get_current_time" || name === "sleep") return "schedule";

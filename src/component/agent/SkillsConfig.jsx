@@ -1,27 +1,25 @@
+/* global chrome */
 /* eslint-disable react/prop-types */
-import { Button, Checkbox, Dialog, Input } from "@sunwu51/camel-ui";
-import { useEffect, useState } from "react";
+import { Button, Checkbox, Dialog } from "@sunwu51/camel-ui";
 import { useLocalizedDom, tr } from "../../i18n";
+import { SANDBOX_SKILLS_DIR } from "../../api/sandbox/shared";
+
+const INSTALL_NODE = "apk add nodejs npm   # Alpine\napt-get update && apt-get install -y nodejs npm   # Debian";
+
+function openSandbox() {
+  void chrome.tabs.create({ url: chrome.runtime.getURL("webshell.html") });
+}
 
 export default function SkillsConfig({
   agentSkills,
   loading,
-  skillToolConnected,
-  skillBridgeTools,
-  onServerUrlChange,
-  onBridgeToolDangerousChange,
+  sandboxEnabled,
   onSkillEnabledChange,
   onLoad
 }) {
   const rootRef = useLocalizedDom();
-  const [serverUrl, setServerUrl] = useState(agentSkills.serverUrl || "");
-
-  useEffect(() => {
-    setServerUrl(agentSkills.serverUrl || "");
-  }, [agentSkills.serverUrl]);
-
   const count = agentSkills.skills.length;
-  const label = `Skills${count > 0 ? ` (${count})` : ""}`;
+  const label = `Skills${sandboxEnabled && count > 0 ? ` (${count})` : ""}`;
 
   return (
     <Dialog trigger={
@@ -42,110 +40,96 @@ export default function SkillsConfig({
         }}
       >
         <div className="text-sm font-bold text-gray-500 mb-2">Skills</div>
-        <div className="text-xs text-gray-500 mb-3">
-          配置环境变量 `SKILLS_DIR=/path/to/skills`，启动 `npx -y mcp-skill-bridge`，输入默认地址 `http://localhost:5151/mcp`。
-        </div>
-        <div className="text-xs text-amber-700 mb-3">
-          skills 功能处于测试阶段，未必能达到通用 agent 中 skill 的效果。
-        </div>
 
-        <Input
-          label="skill-bridge 地址"
-          labelClassName="!text-xs !text-gray-500"
-          inputClassName="!min-h-8"
-          defaultValue={serverUrl}
-          onChange={(value) => {
-            setServerUrl(value);
-            onServerUrlChange(value);
-          }}
-          placeholder="http://localhost:5151/mcp"
-        />
-
-        <div className="flex items-center justify-between gap-2 mt-2 mb-3 flex-wrap">
-          <div className="text-xs text-gray-400">
-            {agentSkills.loadedAt
-              ? `已加载 ${count} 个 skills`
-              : "尚未加载 skills 索引"}
-          </div>
-          <Button
-            className="!text-xs !p-0 !px-3 !min-h-8"
-            isDisabled={loading || !serverUrl.trim()}
-            onPress={() => onLoad(serverUrl)}
-          >
-            {loading ? "Loading..." : "Load"}
-          </Button>
-        </div>
-
-        <div className={`text-xs mb-3 ${skillToolConnected ? "text-gray-500" : "text-amber-700"}`}>
-          {skillToolConnected
-            ? "当前会话已自动接入 skill-bridge MCP 工具，可直接调用 get_skill_detail。"
-            : "加载成功后，会自动把 skill-bridge 的 MCP 工具加入当前会话。"}
-        </div>
-
-        {agentSkills.loadedAt && count > 10 && (
-          <div className="text-xs text-amber-700 mb-3">
-            {tr(`当前已加载 ${count} 个 skill，建议将 skill 数量控制在 10 个以内。`, `${count} skills loaded. Keep the number of skills within 10.`)}
-          </div>
-        )}
-
-        {skillBridgeTools.length > 0 && (
-          <>
-            <div className="text-xs font-medium text-gray-500 mb-2">skill-bridge 工具</div>
-            <div className="flex flex-col gap-2 mb-3">
-              {skillBridgeTools.map(tool => (
-                <div key={tool._toolCallName || tool.name} className="rounded border border-gray-100 p-2 min-w-0 overflow-hidden">
-                  <div
-                    className="text-xs font-medium break-all"
-                    style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
-                  >
-                    {tool.name}
-                  </div>
-                  <div className="text-xs text-gray-400 mt-1 break-all">
-                    {tool.description || "无描述"}
-                  </div>
-                  <div className="mt-2">
-                    <Checkbox
-                      isSelected={!!tool._dangerous}
-                      onChange={(checked) => onBridgeToolDangerousChange(tool.name, checked)}
-                    >
-                      <span className="text-xs text-red-600">危险工具</span>
-                    </Checkbox>
-                  </div>
-                </div>
-              ))}
+        {!sandboxEnabled ? (
+          <div className="rounded border border-dashed border-gray-300 p-3">
+            <div className="text-xs text-gray-600 mb-2">
+              {tr(
+                "Skills 现在通过 Linux 沙盒安装和运行。请先开启沙盒环境：在 Linux 沙盒页面勾选“启用 Linux 沙盒”并保存。",
+                "Skills are now installed and run inside the Linux sandbox. Enable the sandbox first: tick “Enable Linux sandbox” on the Linux sandbox page and save."
+              )}
             </div>
-          </>
-        )}
-
-        {count === 0 ? (
-          <div className="text-xs text-gray-400 border border-dashed border-gray-200 rounded p-3">
-            暂无已加载的 skill 索引
+            <Button className="!text-xs !p-0 !px-3 !min-h-8" onPress={openSandbox}>
+              {tr("打开 Linux 沙盒设置", "Open Linux sandbox settings")}
+            </Button>
           </div>
         ) : (
-          <div className="flex flex-col gap-2">
-            {agentSkills.skills.map(skill => (
-              <div key={skill.path} className="rounded border border-gray-100 p-2 min-w-0 overflow-hidden">
-                <div
-                  className="text-xs font-medium break-all"
-                  style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
-                >
-                  {skill.name || "Unnamed Skill"}
-                </div>
-                <div className="text-xs text-gray-400 mt-1 break-all">{skill.path}</div>
-                <div className="text-xs text-gray-500 mt-1 break-all whitespace-normal">
-                  {skill.description || "无描述"}
-                </div>
-                <div className="mt-2">
-                  <Checkbox
-                    isSelected={skill.enabled !== false}
-                    onChange={(checked) => onSkillEnabledChange(skill.path, checked)}
-                  >
-                    <span className="text-xs text-gray-600">启用 skill</span>
-                  </Checkbox>
-                </div>
+          <>
+            <div className="text-xs text-gray-600 mb-2">
+              {tr("默认安装路径：", "Default install path: ")}
+              <code className="bg-gray-100 rounded px-1 break-all">{SANDBOX_SKILLS_DIR}/</code>
+              {tr(
+                "（沙盒内的 ~/.agents/skills/）。每个子目录包含一个 SKILL.md，助手只把头部的名称和描述放进系统提示词，用到时才读取完整文件。",
+                " (~/.agents/skills/ inside the sandbox). Each subdirectory holds a SKILL.md; only its name and description go into the system prompt, and the full file is read when needed."
+              )}
+            </div>
+            <div className="text-xs text-gray-600 mb-2">
+              {tr(
+                "建议在沙盒中安装 Node，然后用 npx 安装技能（需要先在沙盒设置里允许联网）：",
+                "Install Node in the sandbox, then add skills with npx (allow network access in the sandbox settings first):"
+              )}
+            </div>
+            <pre className="text-xs bg-gray-100 rounded p-2 mb-2 whitespace-pre-wrap break-all">{INSTALL_NODE}{"\n"}npx skills add -g owner/repo</pre>
+            <div className="text-xs text-gray-500 mb-3">
+              {tr(
+                "也可以直接让助手帮你安装，或在 Linux 沙盒终端里手动执行。",
+                "You can also ask the assistant to install a skill, or run the commands yourself in the sandbox terminal."
+              )}
+            </div>
+
+            <div className="flex items-center justify-between gap-2 mb-3 flex-wrap">
+              <div className="text-xs text-gray-400">
+                {agentSkills.loadedAt
+                  ? tr(`已发现 ${count} 个 skills`, `${count} skills found`)
+                  : tr("尚未扫描沙盒中的 skills", "Sandbox skills have not been scanned yet")}
               </div>
-            ))}
-          </div>
+              <div className="flex gap-2">
+                <Button className="!text-xs !p-0 !px-3 !min-h-8" onPress={openSandbox}>
+                  {tr("打开沙盒", "Open sandbox")}
+                </Button>
+                <Button className="!text-xs !p-0 !px-3 !min-h-8" isDisabled={loading} onPress={onLoad}>
+                  {loading ? "Loading..." : tr("重新扫描", "Rescan")}
+                </Button>
+              </div>
+            </div>
+
+            {count > 10 && (
+              <div className="text-xs text-amber-700 mb-3">
+                {tr(`当前已发现 ${count} 个 skill，建议将 skill 数量控制在 10 个以内。`, `${count} skills found. Keep the number of skills within 10.`)}
+              </div>
+            )}
+
+            {count === 0 ? (
+              <div className="text-xs text-gray-400 border border-dashed border-gray-200 rounded p-3">
+                {tr("沙盒里还没有 skill", "No skills in the sandbox yet")}
+              </div>
+            ) : (
+              <div className="flex flex-col gap-2">
+                {agentSkills.skills.map(skill => (
+                  <div key={skill.path} className="rounded border border-gray-100 p-2 min-w-0 overflow-hidden">
+                    <div
+                      className="text-xs font-medium break-all"
+                      style={{ overflowWrap: "anywhere", wordBreak: "break-word" }}
+                    >
+                      {skill.name || "Unnamed Skill"}
+                    </div>
+                    <div className="text-xs text-gray-400 mt-1 break-all">{skill.file}</div>
+                    <div className="text-xs text-gray-500 mt-1 break-all whitespace-normal">
+                      {skill.description || tr("无描述", "No description")}
+                    </div>
+                    <div className="mt-2">
+                      <Checkbox
+                        isSelected={skill.enabled !== false}
+                        onChange={(checked) => onSkillEnabledChange(skill.path, checked)}
+                      >
+                        <span className="text-xs text-gray-600">{tr("启用 skill", "Enable skill")}</span>
+                      </Checkbox>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </>
         )}
       </div>
     </Dialog>

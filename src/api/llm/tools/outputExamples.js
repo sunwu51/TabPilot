@@ -6,7 +6,9 @@ const windowSnapshot = { id: 1, focused: true, current: true, type: "normal", st
 const download = { id: 12, url: "https://example.com/report.pdf", finalUrl: "https://example.com/report.pdf", filename: "C:\\Downloads\\report.pdf", state: "complete", mime: "application/pdf", totalBytes: 2048, bytesReceived: 2048, paused: false, exists: true };
 
 export const BUILTIN_TOOL_OUTPUT_EXAMPLES = {
-  sandbox_exec: { stdout: "Linux unkernel aarch64\n", stderr: "", exitCode: 0, signal: null, requestId: "sandbox_task_1" },
+  sandbox_exec: { jobId: "job_a1b2c3", status: "exited", running: false, exitCode: 0, signal: null, output: "Linux unkernel aarch64\n", durationMs: 120, requestId: "sandbox_task_1" },
+  sandbox_job: { jobId: "job_a1b2c3", status: "running", running: true, exitCode: null, signal: null, output: "fetch https://dl-cdn.alpinelinux.org/...\n", durationMs: 15000, requestId: "sandbox_task_4" },
+  skill_load: { name: "web-design", path: "web-design", directory: "/root/.agents/skills/web-design", file: "/root/.agents/skills/web-design/SKILL.md", content: "---\nname: web-design\n---\nInstructions", note: "Relative paths resolve against the skill directory.", requestId: "sandbox_task_5" },
   sandbox_read_file: { path: "/root/hello.txt", encoding: "utf8", content: "Hello", bytes: 5, requestId: "sandbox_task_2" },
   sandbox_write_file: { path: "/root/hello.txt", bytes: 5, success: true, requestId: "sandbox_task_3" },
   schedule_agent: { success: true, scheduleId: "sched_example", kind: "agent", allowDangerousTools: false },

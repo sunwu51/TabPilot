@@ -20,9 +20,18 @@
 
 Agent 的沙盒工具结果包含 `listeningPorts`（监听地址和对应的 `previewUrl`）及 `accessNote`，说明如何在安装扩展的浏览器中访问服务。
 
-### 执行超时
+### 命令执行与后台任务（Job）
 
-普通内置工具的默认 10 秒超时不适用于沙盒工具。沙盒命令默认 60 秒，`timeoutMs` 最长 600000 毫秒；计时从启动来宾后的命令执行阶段开始。镜像获取另有 5 分钟预算，之后开机另有 120 秒预算，命令完成后还需同步磁盘。调用方轮询任务状态，外层超时预算包含镜像下载、开机、执行和收尾时间。命令超时会通过 AbortSignal 取消来宾进程，不只是停止等待结果。关闭 UI 不会取消任务。
+`sandbox_exec` 参考 Codex 的 exec_command / write_stdin 和 Claude Code 的后台 shell：调用不会一直阻塞。命令启动后最多等待 `yieldTimeMs`（默认 10 秒，`background:true` 时约 1.5 秒），把已产生的输出返回；没跑完的命令继续在沙盒里作为 Job 运行，结果带 `running:true` 和 `jobId`。随后用 `sandbox_job` 管理：
+
+- `read`：等待新输出或退出（默认 5 秒），只返回尚未看过的增量输出，适合反复跟进 `apk add`、`npm install`、构建等耗时命令。
+- `write`：向 `interactive:true` 启动的 Job 的 stdin 写入（如回答提示），可选 `eof` 关闭输入。
+- `kill`：先 SIGTERM，仍未退出再 SIGKILL，必要时挂断进程组；`force:true` 直接 SIGKILL。
+- `list`：列出所有 Job。
+
+Job 有总时限 `timeoutMs`（默认 10 分钟，最长 1 小时），到期自动 SIGKILL。输出是合并后的 stdout + stderr，宿主为每个 Job 保留最近 1 MiB，每次调用最多返回约 30000 字符（保留开头和结尾），超长输出建议重定向到文件再读取。stdin 默认立即关闭，避免命令卡在等待输入上。同时最多运行 8 个 Job，保留最近 16 个；有运行中的 Job 时不会闲置关机，关机会终止所有 Job。关闭 UI 或页面不会取消 Job。`sandbox_job` 和 `sandbox_exec` 一样不向定时任务或外部 MCP 开放。
+
+文件读写工具的超时仍为默认 60 秒（最长 600 秒），镜像获取另有 5 分钟预算，开机另有 120 秒预算，文件操作完成后同步磁盘。调用方外层超时包含镜像下载、开机和本次等待时间，不再包含命令的完整运行时间。
 
 ### HTTP / WebSocket 端口预览
 
@@ -34,10 +43,15 @@ Webshell 的「端口与服务」每 4 秒读取运行中沙盒的 `/proc/net/tc
 
 预览页保持连接时不会闲置关机；关闭所有预览、终端且没有任务后才开始闲置关机。手动关机会关闭预览连接。每个 HTTP 请求在开机后限时 30 秒，请求/响应各最多 4 MiB；静态页面最多装入 128 个资源、合计 64 MiB。支持静态 ES 模块依赖及带字符串路径的动态 import、样式和图片；HTTP 响应采用缓冲方式，暂不支持 SSE/流式响应、Cookie 会话、同步 XHR、直接表单 POST 导航，以及运行时生成的脚本/资源地址和依赖 import.meta.url 的资源加载。普通 fetch/XHR 的 POST 和二进制请求可用。预览不是完整的浏览器网络栈替代品。
 
-### Skills 放进沙盒的可行性
+### Skills（沙盒方式）
 
-可以将 `SKILL.md` 和脚本保存到持久目录（例如 `/root/.agents/skills/<name>/`），用沙盒文件工具读取说明，再用沙盒执行工具运行脚本，从而移除这部分工作对 skill-mcp-bridge 的依赖。文件读取和执行都会自动启动已关机的沙盒。应使用 `/root` 等持久目录，不能用重启后会清空的 `/tmp`。
+Skills 不再通过 skill-bridge MCP 服务提供，而是直接放在沙盒的 `/root/.agents/skills/`（即 `~/.agents/skills/`）。每个技能是一个子目录，里面有 `SKILL.md`（递归查找，大小写不敏感，跳过 `node_modules` 和 `.git`，跟随符号链接，最多 100 个）。
 
-现有的 10 分钟闲置处理是同步磁盘后关机，不是冻结进程快照：Skills 文件和安装的软件保留，运行中的服务、进程及内存状态不会恢复。下一版接入 Skills 时建议把名称、描述、路径和文件版本索引缓存在扩展存储中，发现 Skills 无需每次启动 VM，实际读取时再唤醒并校验索引。恢复出厂必须同时清理索引；界面现已明确提醒沙盒里的 Skills 也会被删除。本次没有迁移现有 Skills 的发现和调用链。
+- **安装**：在沙盒中安装 Node（Alpine：`apk add nodejs npm`；Debian：`apt-get install -y nodejs npm`），开启沙盒联网后执行 `npx skills add -g <来源>`，也可以让助手代为安装，或手动把文件放进该目录。
+- **发现**：打开助手面板、点击 Skills 面板的“重新扫描”、以及沙盒已在运行时发送消息，都会扫描目录并解析每个 `SKILL.md` 头部的 YAML（name、description 及其他字段）。索引缓存在扩展存储中，所以生成系统提示词不需要唤醒沙盒；面板打开时若沙盒休眠会自动唤醒，启动很快，基本无感。
+- **提示词**：只把已启用 skill 的 name / description 等头部信息放进系统提示词。
+- **加载**：任务匹配时，助手调用 `skill_load({ path })` 读取完整 `SKILL.md`，返回内容和技能目录；脚本和资源文件用 `sandbox_exec`（cwd 为技能目录）、`sandbox_read_file` 使用。`skill_load` 与沙盒工具一样不向定时任务和外部 MCP 开放。
+- **未启用沙盒**：Skills 面板提示先启用 Linux 沙盒；系统提示词不包含 skill，斜杠命令也不列出 skill。
+- 旧版 skill-bridge 的索引会在升级后被忽略，需要的 skill 重新安装到沙盒里。恢复出厂会同时清空沙盒中的 skills，下次扫描索引随之清空。
 
 检查清单：运行 `uname -a`，从 Agent 写入和读回文件；关机并重启浏览器后再次读取；关闭 Webshell 后检查命令结果；在测试磁盘上确认恢复出厂后旧文件消失。发布前需要确认 Chrome Web Store 对来宾联网安装软件与 Agent 执行命令的政策适用性，以及内核和 Alpine 组件的许可及对应源码分发要求。构建产物包含 unkernel 的许可证、第三方声明及来源信息。

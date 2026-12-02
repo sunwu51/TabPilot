@@ -11,6 +11,8 @@ import { attachSandboxPty, sandboxRequest, sandboxStatus } from '../api/sandbox/
 import { SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, SANDBOX_MEMORY_OPTIONS } from '../api/sandbox/shared';
 import './webshell.css';
 import { LocaleProvider, useI18n, tr as L } from '../i18n';
+import { Badge, Card, Checkbox } from '@sunwu51/camel-ui';
+import { UiButton, UiInput, UiSelect } from '../component/ui/Controls';
 import { WISP_PRESETS } from '../api/sandbox/shared';
 
 function App() {
@@ -106,44 +108,54 @@ function App() {
     setResetConfirm(false); setSelectedTask(null); terminal.current.reset();
     setNotice(L("Alpine 和 Debian 磁盘已清空，下次开机创建全新环境", "Alpine and Debian disks cleared. The next boot creates a fresh environment."));
   });
-  const active = status.activeTasks > 0 || status.terminals > 0 || status.previews > 0 || status.transfers > 0 || status.state === 'booting';
+  const active = status.activeTasks > 0 || status.runningJobs > 0 || status.terminals > 0 || status.previews > 0 || status.transfers > 0 || status.state === 'booting';
   const imageProgress = status.state === 'booting' && ['download-image', 'verify-image'].includes(status.progress?.stage) ? status.progress : null;
   const imagePercent = imageProgress ? Math.min(100, Math.floor(imageProgress.loaded / imageProgress.total * 100)) : 0;
   const progressText = imageProgress ? `${SANDBOX_DISTROS[imageProgress.distro]} · ${imageProgress.stage === 'verify-image' ? L('校验镜像中', 'Verifying image') : L('首次下载镜像', 'Downloading image for first use')} · ${imagePercent}%` : status.progress?.stage || L('加载内核与磁盘', 'Loading kernel and disk');
 
+  const distroOptions = Object.entries(SANDBOX_DISTROS).map(([value, label]) => ({ value, label }));
+  const memoryOptions = SANDBOX_MEMORY_OPTIONS.map(value => ({ value, label: `${value} MiB` }));
+  const wispOptions = [
+    { value: 'mercury', label: `Mercury Workshop (${L('公开', 'public')})` },
+    { value: 'anura', label: `Anura (${L('公开', 'public')})` },
+    { value: 'custom', label: L('自定义服务器', 'Custom server') }
+  ];
+
   return <main className="sandbox-app">
-    <header className="sandbox-header"><div><div className="sandbox-eyebrow">TABPILOT / LOCAL LINUX</div><h1>{L("Linux 沙盒", "Linux sandbox")}</h1><p>{L("一台保存在浏览器里的 Linux，供你和助手共同使用。", "A local Linux shared by you and your assistant.")}</p></div><span className={`sandbox-badge ${status.state === 'running' ? 'is-running' : ''}`}>{text[status.state] || status.state}</span></header>
+    <header className="sandbox-header"><div><div className="sandbox-eyebrow">TABPILOT / LOCAL LINUX</div><h1>{L("Linux 沙盒", "Linux sandbox")}</h1><p>{L("一台保存在浏览器里的 Linux，供你和助手共同使用。", "A local Linux shared by you and your assistant.")}</p></div><Badge variant={status.state === 'running' ? 'success' : status.state === 'error' ? 'danger' : 'neutral'}>{text[status.state] || status.state}</Badge></header>
     {!supported && <div className="sandbox-alert" role="alert">{L("需要 Chrome / Edge 137+，并启用 WebAssembly JSPI。请升级浏览器后重试。", "Requires Chrome or Edge 137+ with WebAssembly JSPI.")}</div>}
     {error && <div className="sandbox-alert" role="alert">{error}</div>}
     {status.error && status.error !== error && <div className="sandbox-alert" role="alert">{status.error}</div>}
     {notice && <div className="sandbox-notice" role="status">{notice}</div>}
-    {imageProgress && <div className="sandbox-notice" role="status"><span>{progressText}</span><progress aria-label={L('系统镜像下载进度', 'System image download progress')} value={imageProgress.loaded} max={imageProgress.total} style={{ width: '100%', marginTop: 8 }} /></div>}
+    {imageProgress && <div className="sandbox-notice" role="status"><span>{progressText}</span><progress aria-label={L('系统镜像下载进度', 'System image download progress')} value={imageProgress.loaded} max={imageProgress.total} /></div>}
     <div className="sandbox-layout"><div className="sandbox-workspace"><section className="sandbox-terminal-card" aria-label={L('Linux 终端', 'Linux terminal')}>
-      <div className="sandbox-terminal-toolbar"><span>root@tabpilot <span className="sandbox-dim">{L("· 共享终端", "\u00b7 Shared terminal")}</span></span><div><button onClick={() => action(connect)} disabled={busy || !status.settings?.enabled || !supported}>{L("打开 / 重连终端", "Open / reconnect terminal")}</button><button onClick={shutdown} disabled={busy || ['stopped', 'loading'].includes(status.state)}>{L("同步并关机", "Sync and shut down")}</button></div></div>
+      <div className="sandbox-terminal-toolbar"><span>root@tabpilot <span className="sandbox-dim">{L("· 共享终端", "· Shared terminal")}</span></span><div className="sandbox-actions"><UiButton onClick={() => action(connect)} disabled={busy || !status.settings?.enabled || !supported}>{L("打开 / 重连终端", "Open / reconnect terminal")}</UiButton><UiButton onClick={shutdown} disabled={busy || ['stopped', 'loading'].includes(status.state)}>{L("同步并关机", "Sync and shut down")}</UiButton></div></div>
       <div className="sandbox-terminal" ref={terminalEl} />
       <footer>{status.state === 'booting' ? `${L('开机中', 'Booting')} · ${progressText}` : L("关闭本页后命令继续；重新打开可连接同一终端。无连接且无任务闲置 10 分钟后自动关机。", "Commands continue after this page closes. Reopen to reconnect. Shuts down after 10 idle minutes without activity.")}</footer>
     </section><PortsPanel running={status.state === 'running'} enabled={!!status.settings?.enabled} /><FilesPanel key={status.settings?.distro} enabled={!!status.settings?.enabled} /></div><aside className="sandbox-sidebar">
-      <section className="sandbox-card"><h2>{L("沙盒设置", "Sandbox settings")}</h2><label className="sandbox-check"><input type="checkbox" checked={settings.enabled} onChange={e => setSettings({ ...settings, enabled: e.target.checked })} disabled={busy || !supported} />{L("启用 Linux 沙盒", "Enable Linux sandbox")}</label><p className="sandbox-muted">{L('单核 · 每个镜像独立 2 GiB 数据盘', '1 CPU · Separate 2 GiB disk per image')}</p>
-        <label className="sandbox-field">{L('系统镜像', 'System image')}<select value={settings.distro} onChange={event => setSettings({ ...settings, distro: event.target.value })} disabled={busy || active}>{Object.entries(SANDBOX_DISTROS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="sandbox-field">{L('内存规格', 'Memory size')}<select value={settings.memoryMiB} onChange={event => setSettings({ ...settings, memoryMiB: Number(event.target.value) })} disabled={busy || active}>{SANDBOX_MEMORY_OPTIONS.map(value => <option key={value} value={value}>{value} MiB</option>)}</select></label>
+      <Card className="sandbox-card"><h2>{L("沙盒设置", "Sandbox settings")}</h2><div className="sandbox-stack">
+        <Checkbox isSelected={settings.enabled} onChange={enabled => setSettings({ ...settings, enabled })} isDisabled={busy || !supported}>{L("启用 Linux 沙盒", "Enable Linux sandbox")}</Checkbox>
+        <p className="sandbox-muted">{L('单核 · 每个镜像独立 2 GiB 数据盘', '1 CPU · Separate 2 GiB disk per image')}</p>
+        <UiSelect label={L('系统镜像', 'System image')} value={settings.distro} options={distroOptions} onChange={distro => setSettings({ ...settings, distro })} />
+        <UiSelect label={L('内存规格', 'Memory size')} value={settings.memoryMiB} options={memoryOptions} onChange={memoryMiB => setSettings({ ...settings, memoryMiB })} />
         <p className="sandbox-muted">{L('关机后可更换镜像或内存，保存后下次启动生效。Alpine / Debian 各自保留文件和 Skills；内存调整不影响磁盘。', 'Change image or memory after shutdown, then save for the next boot. Alpine and Debian retain separate files and Skills. Memory changes preserve disk data.')}</p>
         <p className="sandbox-muted">{L('首次使用镜像需联网下载并校验：Alpine 约 4 MB，Debian 约 78 MB。缓存后可离线启动；镜像下载独立于下方的沙盒联网开关。', 'Images download and verify on first use: Alpine about 4 MB, Debian about 78 MB. Cached images work offline. Image downloads are independent of guest network access below.')}</p>
-        <label className="sandbox-check"><input type="checkbox" checked={settings.networkEnabled} onChange={e => setSettings({ ...settings, networkEnabled: e.target.checked })} disabled={busy} />{L("允许沙盒访问网络", "Allow network access")}</label>
-        <label className="sandbox-field">{L('Wisp 服务器', 'Wisp server')}<select value={wispPreset} onChange={e => setWispPreset(e.target.value)} disabled={busy}><option value="mercury">Mercury Workshop ({L('公开', 'public')})</option><option value="anura">Anura ({L('公开', 'public')})</option><option value="custom">{L('自定义服务器', 'Custom server')}</option></select></label>
-        {wispPreset === 'custom' && <label className="sandbox-field">{L('Wisp 代理地址', 'Wisp proxy URL')}<input type="url" placeholder="wss://your-proxy.example/wisp/" value={settings.wispUrl} onChange={e => setSettings({ ...settings, wispUrl: e.target.value })} disabled={busy} /></label>}
+        <Checkbox isSelected={settings.networkEnabled} onChange={networkEnabled => setSettings({ ...settings, networkEnabled })} isDisabled={busy}>{L("允许沙盒访问网络", "Allow network access")}</Checkbox>
+        <UiSelect label={L('Wisp 服务器', 'Wisp server')} value={wispPreset} options={wispOptions} onChange={setWispPreset} />
+        {wispPreset === 'custom' && <UiInput type="url" label={L('Wisp 代理地址', 'Wisp proxy URL')} placeholder="wss://your-proxy.example/wisp/" value={settings.wispUrl} onChange={wispUrl => setSettings({ ...settings, wispUrl })} />}
         <p className="sandbox-muted">{L("网络默认关闭。启用后流量经过你填写的代理，中继可见连接目标和未加密内容。安装软件需要联网。", "Network is off by default. The selected proxy can see destinations and unencrypted data. Installing packages requires networking.")}</p>
-        <button className="sandbox-primary" onClick={save} disabled={busy || active}>{L("保存设置", "Save settings")}</button>{active && <p className="sandbox-muted">{L("先关机再修改设置。", "Shut down before changing settings.")}</p>}
-      </section>
-      <section className="sandbox-card"><h2>{L("数据与运行", "Data and runtime")}</h2><p className="sandbox-muted">{L("已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。", "Synced files survive browser restarts. Abrupt shutdown may lose unsynced writes. Manual shutdown cancels running commands.")}</p><p className="sandbox-muted">{L("Agent 调用沙盒工具无需审批。暂不支持外部 MCP 和定时任务。", "Agent tools run without approval inside the sandbox. External MCP and scheduled tasks are unavailable.")}</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">{L("开源组件与许可 ↗", "Open source and licenses \u2197")}</a>
-        {resetConfirm ? <div className="sandbox-reset"><p>{L("永久删除 Alpine 和 Debian 两套磁盘及所有软件、文件？两套环境中保存的 Skills 也会消失。", "Permanently delete both Alpine and Debian disks, installed packages, files and Skills?")}</p><button className="sandbox-danger" onClick={reset} disabled={busy}>{L("确认清空全部数据", "Delete all sandbox data")}</button><button onClick={() => setResetConfirm(false)}>{L("取消", "Cancel")}</button></div> : <button className="sandbox-danger" onClick={() => setResetConfirm(true)} disabled={busy}>{L("恢复出厂设置…", "Factory reset\u2026")}</button>}
-      </section>
+        <UiButton variant="primary" onClick={save} disabled={busy || active}>{L("保存设置", "Save settings")}</UiButton>{active && <p className="sandbox-muted">{L("先关机再修改设置。", "Shut down before changing settings.")}</p>}
+      </div></Card>
+      <Card className="sandbox-card"><h2>{L("数据与运行", "Data and runtime")}</h2><div className="sandbox-stack"><p className="sandbox-muted">{L("已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。", "Synced files survive browser restarts. Abrupt shutdown may lose unsynced writes. Manual shutdown cancels running commands.")}</p><p className="sandbox-muted">{L("Agent 调用沙盒工具无需审批。暂不支持外部 MCP 和定时任务。", "Agent tools run without approval inside the sandbox. External MCP and scheduled tasks are unavailable.")}</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">{L("开源组件与许可 ↗", "Open source and licenses ↗")}</a>
+        {resetConfirm ? <div className="sandbox-reset"><p>{L("永久删除 Alpine 和 Debian 两套磁盘及所有软件、文件？两套环境中保存的 Skills 也会消失。", "Permanently delete both Alpine and Debian disks, installed packages, files and Skills?")}</p><div className="sandbox-actions"><UiButton variant="danger" onClick={reset} disabled={busy}>{L("确认清空全部数据", "Delete all sandbox data")}</UiButton><UiButton onClick={() => setResetConfirm(false)}>{L("取消", "Cancel")}</UiButton></div></div> : <UiButton variant="danger" onClick={() => setResetConfirm(true)} disabled={busy}>{L("恢复出厂设置…", "Factory reset…")}</UiButton>}
+      </div></Card>
 
     </aside></div>
-    <section className="sandbox-card sandbox-tasks"><h2>{L('最近的 Agent 任务', 'Recent Agent tasks')} <span className="sandbox-muted">{status.activeTasks || 0} {L('个运行中', 'running')}</span></h2><p className="sandbox-muted">{L("最近 20 个任务的结果保留到关机。页面关闭后可在这里找回执行结果。", "Results for the last 20 tasks are kept until shutdown. Find them here after reopening the page.")}</p>
+    <Card className="sandbox-card sandbox-tasks"><h2>{L('最近的 Agent 任务', 'Recent Agent tasks')} <span className="sandbox-muted">{status.activeTasks || 0} {L('个运行中', 'running')}</span></h2><p className="sandbox-muted">{L("最近 20 个任务的结果保留到关机。页面关闭后可在这里找回执行结果。", "Results for the last 20 tasks are kept until shutdown. Find them here after reopening the page.")}</p>
       {!status.tasks?.length && <p className="sandbox-empty">{L("暂无任务。启用后可让助手使用 sandbox 工具执行命令。", "No tasks yet. Enable the sandbox and ask the assistant to use its tools.")}</p>}
-      {status.tasks?.map(task => <div className="sandbox-task" key={task.requestId}><div><strong>{task.operation}</strong><code>{task.requestId}</code></div><span>{task.state}</span><button onClick={() => action(async () => { const result = await sandboxRequest('task', { requestId: task.requestId }); setSelectedTask(result.task); })}>{L("查看结果", "View result")}</button>{['queued', 'running'].includes(task.state) && <button onClick={() => action(() => sandboxRequest('cancel', { requestId: task.requestId }))}>{L("取消任务", "Cancel task")}</button>}</div>)}
-      {selectedTask && <div className="sandbox-result"><button onClick={() => setSelectedTask(null)}>{L("收起结果", "Hide result")}</button><pre>{JSON.stringify(selectedTask, null, 2)}</pre></div>}
-    </section>
+      {status.tasks?.map(task => <div className="sandbox-task" key={task.requestId}><div><strong>{task.operation}</strong><code>{task.requestId}</code></div><Badge variant={task.state === 'completed' ? 'success' : task.state === 'failed' ? 'danger' : 'neutral'}>{task.state}</Badge><UiButton onClick={() => action(async () => { const result = await sandboxRequest('task', { requestId: task.requestId }); setSelectedTask(result.task); })}>{L("查看结果", "View result")}</UiButton>{['queued', 'running'].includes(task.state) && <UiButton onClick={() => action(() => sandboxRequest('cancel', { requestId: task.requestId }))}>{L("取消任务", "Cancel task")}</UiButton>}</div>)}
+      {selectedTask && <div className="sandbox-result"><UiButton onClick={() => setSelectedTask(null)}>{L("收起结果", "Hide result")}</UiButton><pre>{JSON.stringify(selectedTask, null, 2)}</pre></div>}
+    </Card>
   </main>;
 }
 
