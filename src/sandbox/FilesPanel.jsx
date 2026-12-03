@@ -2,7 +2,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from 'react';
 import { sandboxRequest } from '../api/sandbox/client';
-import { base64ToBytes } from '../api/sandbox/shared';
+import { base64ToBytes, bytesToBase64, SANDBOX_MAX_UPLOAD_BYTES } from '../api/sandbox/shared';
 import { Card } from '@sunwu51/camel-ui';
 import { UiButton, UiInput } from '../component/ui/Controls';
 import { tr as L } from '../i18n';
@@ -16,6 +16,9 @@ export default function FilesPanel({ enabled }) {
   const [selected, setSelected] = useState(null);
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef(null);
+  const transferring = downloading || uploading;
   const [progress, setProgress] = useState(0);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -33,6 +36,49 @@ export default function FilesPanel({ enabled }) {
       if (mounted.current) { setDirectory(result); setPath(result.path); setSelected(null); }
     } catch (error) { if (mounted.current) setError(error.message); }
     finally { if (mounted.current) setBusy(false); }
+  };
+
+  const upload = async file => {
+    if (!file || !directory || transferring) return;
+    if (file.size > SANDBOX_MAX_UPLOAD_BYTES) {
+      setError(L('上传文件不能超过 512 MiB', 'Upload files must not exceed 512 MiB')); setNotice(''); return;
+    }
+    const target = (directory.path === '/' ? '' : directory.path) + '/' + file.name;
+    setUploading(true); setError(''); setNotice(''); setProgress(0);
+    let port, rejectTransfer, cancelled = false;
+    transfer.current = { cancel: () => { cancelled = true; rejectTransfer?.(new Error('Upload cancelled')); port?.disconnect(); } };
+    try {
+      await sandboxRequest('ensure');
+      if (cancelled) return;
+      port = chrome.runtime.connect({ name: 'sandbox-import' });
+      let bytes = 0, complete = false;
+      await new Promise((resolve, reject) => {
+        rejectTransfer = reject;
+        port.onDisconnect.addListener(() => { if (!complete) reject(new Error(L('上传已取消或连接中断', 'Upload cancelled or connection lost'))); });
+        port.onMessage.addListener(message => {
+          if (message.kind === 'error') { reject(new Error(message.error)); return; }
+          if (message.kind === 'complete') { complete = true; resolve(); return; }
+          if (message.kind !== 'ack') return;
+          void (async () => {
+            if (bytes >= file.size) { port.postMessage({ kind: 'end' }); return; }
+            const chunk = new Uint8Array(await file.slice(bytes, bytes + 192 * 1024).arrayBuffer());
+            if (cancelled) return;
+            port.postMessage({ kind: 'chunk', data: bytesToBase64(chunk) });
+            bytes += chunk.length;
+            if (mounted.current) setProgress(bytes);
+          })().catch(reject);
+        });
+        port.postMessage({ kind: 'import', path: target, size: file.size });
+      });
+      if (mounted.current && !cancelled) {
+        await browse(directory.path);
+        setNotice(L('文件已上传', 'File uploaded') + ` · ${file.name} · ${sizeLabel(bytes)}`);
+      }
+    } catch (error) { if (mounted.current && !cancelled) setError(error.message); }
+    finally {
+      port?.disconnect(); transfer.current = null;
+      if (mounted.current) setUploading(false);
+    }
   };
 
   const download = async () => {
@@ -94,17 +140,18 @@ export default function FilesPanel({ enabled }) {
     }
   };
 
-  return <Card className="sandbox-card sandbox-files" aria-label={L('文件导出', 'Export files')}>
-    <div className="sandbox-files-header"><div><h2>{L('文件导出', 'Export files')}</h2><p className="sandbox-muted">{L('浏览沙盒文件，选择单个文件下载。文件夹请先在终端打包为 zip。', 'Browse sandbox files and download a single file. Zip folders in the terminal first.')}</p></div><UiButton disabled={!enabled || busy || downloading} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</UiButton></div>
+  return <Card className="sandbox-card sandbox-files" aria-label={L('文件传输', 'File transfer')}>
+    <div className="sandbox-files-header"><div><h2>{L('文件传输', 'File transfer')}</h2><p className="sandbox-muted">{L('上传文件到当前目录（最大 512 MiB，不覆盖同名文件），或选择文件下载。文件夹请先打包为 zip。', 'Upload files to the current directory (maximum 512 MiB; existing files are preserved), or select a file to download. Zip folders first.')}</p></div><UiButton disabled={!enabled || busy || transferring} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</UiButton></div>
     {error && <p className="sandbox-ports-error" role="alert">{error}</p>}
     {notice && <p className="sandbox-notice" role="status">{notice}</p>}
     {open && <>
-      <form className="sandbox-file-path" onSubmit={event => { event.preventDefault(); void browse(path); }}><UiInput size="sm" ariaLabel={L('目录路径', 'Directory path')} value={path} onChange={setPath} /><UiButton type="submit" disabled={busy || downloading}>{busy ? L('读取中…', 'Loading…') : L('前往', 'Go')}</UiButton><UiButton disabled={busy || downloading || !directory || directory.path === '/'} onClick={() => browse(directory.path.slice(0, directory.path.lastIndexOf('/')) || '/')}>{L('上级', 'Up')}</UiButton></form>
+      <form className="sandbox-file-path" onSubmit={event => { event.preventDefault(); void browse(path); }}><UiInput size="sm" ariaLabel={L('目录路径', 'Directory path')} value={path} onChange={setPath} /><UiButton type="submit" disabled={busy || transferring}>{busy ? L('读取中…', 'Loading…') : L('前往', 'Go')}</UiButton><UiButton disabled={busy || transferring || !directory || directory.path === '/'} onClick={() => browse(directory.path.slice(0, directory.path.lastIndexOf('/')) || '/')}>{L('上级', 'Up')}</UiButton></form>
       <div className="sandbox-file-list" aria-busy={busy}>
-        {directory?.entries.map(entry => <div className={'sandbox-file-row' + (selected?.path === entry.path ? ' is-selected' : '')} key={entry.path}><span aria-hidden="true">{entry.type === 'directory' ? '▸' : '·'}</span><button className="sandbox-file-name" disabled={busy || downloading || entry.type === 'special'} onClick={() => entry.type === 'directory' ? browse(entry.path) : setSelected(entry)} title={entry.name}>{entry.name}{entry.type === 'directory' ? '/' : ''}</button><span>{entry.type === 'file' ? sizeLabel(entry.size) : entry.type === 'directory' ? L('文件夹', 'Folder') : L('特殊文件', 'Special file')}</span></div>)}
+        {directory?.entries.map(entry => <div className={'sandbox-file-row' + (selected?.path === entry.path ? ' is-selected' : '')} key={entry.path}><span aria-hidden="true">{entry.type === 'directory' ? '▸' : '·'}</span><button className="sandbox-file-name" disabled={busy || transferring || entry.type === 'special'} onClick={() => entry.type === 'directory' ? browse(entry.path) : setSelected(entry)} title={entry.name}>{entry.name}{entry.type === 'directory' ? '/' : ''}</button><span>{entry.type === 'file' ? sizeLabel(entry.size) : entry.type === 'directory' ? L('文件夹', 'Folder') : L('特殊文件', 'Special file')}</span></div>)}
         {directory?.entries.length === 0 && <p className="sandbox-empty">{L('空文件夹', 'Empty folder')}</p>}
       </div>
-      <div className="sandbox-file-footer"><span>{downloading ? L('已传输', 'Transferred') + ' ' + sizeLabel(progress) : selected?.name || L('请选择一个文件', 'Select a file')}</span>{downloading ? <UiButton onClick={() => transfer.current?.cancel()}>{L('取消下载', 'Cancel download')}</UiButton> : <UiButton variant="primary" disabled={!selected || busy || !enabled} onClick={download}>{L('下载选中文件', 'Download selected file')}</UiButton>}</div>
+      <input ref={fileInput} type="file" hidden onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; void upload(file); }} />
+      <div className="sandbox-file-footer"><UiButton disabled={!enabled || busy || transferring || !directory} onClick={() => fileInput.current?.click()}>{L('上传文件', 'Upload file')}</UiButton><span>{transferring ? L('已传输', 'Transferred') + ' ' + sizeLabel(progress) : selected?.name || L('请选择一个文件', 'Select a file')}</span>{transferring ? <UiButton onClick={() => transfer.current?.cancel()}>{uploading ? L('取消上传', 'Cancel upload') : L('取消下载', 'Cancel download')}</UiButton> : <UiButton variant="primary" disabled={!selected || busy || !enabled} onClick={download}>{L('下载选中文件', 'Download selected file')}</UiButton>}</div>
     </>}
   </Card>;
 }

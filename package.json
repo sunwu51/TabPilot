@@ -1,7 +1,7 @@
 {
   "name": "tabpilot",
   "private": true,
-  "version": "1.5.6.39",
+  "version": "1.5.6.40",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -46,7 +46,7 @@
     "@testing-library/react": "^16.3.2",
     "@types/react": "^18.2.66",
     "@types/react-dom": "^18.2.22",
-    "@vitejs/plugin-react": "^4.3.1",
+    "@vitejs/plugin-react": "^5.2.0",
     "acorn": "8.15.0",
     "autoprefixer": "^10.4.20",
     "eslint": "^8.57.0",
@@ -57,7 +57,7 @@
     "jsdom": "^29.1.1",
     "postcss": "^8.4.41",
     "tailwindcss": "^3.4.9",
-    "vite": "^5.4.21",
+    "vite": "^8.4.1",
     "vitest": "^4.1.5"
   }
 }

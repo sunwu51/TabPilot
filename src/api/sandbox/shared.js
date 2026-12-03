@@ -14,6 +14,7 @@ export const SANDBOX_DEFAULT_SETTINGS = Object.freeze({ enabled: false, networkE
 export const SANDBOX_DISK = Object.freeze({ name: 'unk-tabpilot-alpine', version: 'v1', backend: 'opfs' });
 export const sandboxDisk = distro => ({ ...SANDBOX_DISK, name: `unk-tabpilot-${distro}` });
 export const SANDBOX_IDLE_MS = 10 * 60 * 1000;
+export const SANDBOX_MAX_UPLOAD_BYTES = 512 * 1024 * 1024;
 export const SANDBOX_MAX_FILE_BYTES = 1024 * 1024;
 export const SANDBOX_MAX_OUTPUT_BYTES = 512 * 1024;
 export const SANDBOX_BOOT_TIMEOUT_MS = 120000;

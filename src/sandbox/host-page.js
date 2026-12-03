@@ -1,6 +1,6 @@
 import { guestHttp } from './previewHttp';
 import { attachPagesPreview } from './pagesHost';
-import { listFiles, exportFile } from './files';
+import { listFiles, exportFile, importFile } from './files';
 import { bridgeGuestWebSocket } from './guestWebSocket';
 /* global chrome */
 import { SandboxController } from './controller';
@@ -42,14 +42,14 @@ chrome.runtime.onConnect.addListener(port => {
     attachPagesPreview(host, port);
     return;
   }
-  if (port.name === 'sandbox-export') {
+  if (['sandbox-export', 'sandbox-import'].includes(port.name)) {
     if (port.sender?.id !== chrome.runtime.id || port.sender?.url !== chrome.runtime.getURL('webshell.html')) { port.disconnect(); return; }
     let started = false, disconnected = false;
     port.onDisconnect.addListener(() => { disconnected = true; });
     port.onMessage.addListener(message => {
-      if (message.kind !== 'export' || started) return;
+      if (message.kind !== (port.name === 'sandbox-import' ? 'import' : 'export') || started) return;
       started = true;
-      exportFile(host, port, message.path, () => disconnected)
+      (port.name === 'sandbox-import' ? importFile : exportFile)(host, port, message.path, () => disconnected, message.size)
         .catch(error => { try { if (!disconnected) port.postMessage({ kind: 'error', error: error.message }); } catch { /* Page closed. */ } })
         .finally(() => port.disconnect());
     });

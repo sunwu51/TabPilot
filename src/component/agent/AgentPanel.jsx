@@ -70,6 +70,7 @@ import {
   mergeSkillEnabled
 } from "../../api/agent/skills";
 import { isSandboxEnabled, refreshSandboxSkills } from "../../api/agent/sandboxSkills";
+import { buildSandboxSystemPrompt } from "../../api/agent/sandboxPrompt";
 import ChatMessageList from "./ChatMessageList";
 import { AssistantTextBubble, AssistantThinkingBubble } from "./ChatMessage";
 import { hasVisibleText } from "./textVisibility";
@@ -2715,6 +2716,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       `- If a tool returns an audio URL and you want to show it to the user for direct playback, output exactly <audio controls src="https://example.com/audio.mp3"></audio>. Only use http or https audio URLs in this tag.\n` +
       `- Respond in the same language as the user.` +
       currentSessionSystemPrompt +
+      buildSandboxSystemPrompt({ sandboxEnabled: sandboxEnabledForPrompt }) +
       buildSkillsSystemPrompt(skillsForPrompt, { sandboxEnabled: sandboxEnabledForPrompt }) +
       memoryBlock
     );
