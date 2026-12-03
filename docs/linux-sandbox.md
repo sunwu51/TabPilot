@@ -10,7 +10,7 @@
 
 只关闭终端页面不会停止已提交的命令；重新打开可连接同一个 shell，并查看宿主保留的最近 20 个任务。没有活动任务、终端、预览及文件传输时，闲置约 10 分钟后会同步并关机。已同步到 OPFS 的文件和软件会保留。
 
-联网默认关闭。要使用 `apk`，先关机，启用网络，从下拉框选择 Mercury Workshop（`wss://wisp.mercurywork.shop/`）、Anura（`wss://anura.pro/`），或自定义 `wss://` Wisp 代理，再保存并开机。公开服务的可用性由其运营方决定；中继能看到连接目的地和未加密流量。
+联网默认关闭。要使用 `apk`，先关机，启用网络，从下拉框选择 Mercury Workshop（`wss://wisp.mercurywork.shop/`）、Anura（`wss://anura.pro/`），或自定义 `wss://` Wisp 代理，或 `vless://` 链接（仅支持 `type=ws，或自定义 `wss://` Wisp 代理，再保存并开机。security=tls`，不支持 REALITY、flow、TCP 等浏览器无法实现的传输；VLESS 后端来自 unkernel-linux-react 0.2.0，构建时注入内核 worker；DNS 由服务端解析），再保存并开机。VLESS 链接中的 UUID 等同密码，以明文保存在本机 `chrome.storage.local`，不会同步。公开服务的可用性由其运营方决定；中继能看到连接目的地和未加密流量。
 
 ### 文件导出
 

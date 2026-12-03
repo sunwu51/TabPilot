@@ -1,3 +1,5 @@
+import { isVlessLink, parseVlessLink } from './vless';
+
 export const SANDBOX_TOOL_NAMES = ['sandbox_exec', 'sandbox_job', 'sandbox_read_file', 'sandbox_write_file', 'skill_load'];
 // Skills live in the guest home so npx skills add -g installs there; one SKILL.md per skill directory.
 export const SANDBOX_SKILLS_DIR = '/root/.agents/skills';
@@ -26,11 +28,25 @@ export function normalizeSandboxSettings(value = {}) {
   if (!Object.hasOwn(SANDBOX_DISTROS, settings.distro)) throw new Error('Select Alpine or Debian');
   if (!SANDBOX_MEMORY_OPTIONS.includes(settings.memoryMiB)) throw new Error('Select a supported memory size (128–2048 MiB)');
   if (settings.networkEnabled) {
-    let url;
-    try { url = new URL(wispUrl); } catch { /* Report the same error for malformed URLs. */ }
-    if (url?.protocol !== 'wss:' || url.username || url.password || url.hash) throw new Error('Network access requires a secure wss:// Wisp proxy URL without credentials or a fragment');
+    if (isVlessLink(wispUrl)) {
+      let endpoint;
+      try { endpoint = parseVlessLink(wispUrl); } catch (error) { throw new Error(`Invalid VLESS link: ${error.message}`); }
+      if (!endpoint.url.startsWith('wss://')) throw new Error('Network access requires a secure VLESS link (security=tls)');
+    } else {
+      let url;
+      try { url = new URL(wispUrl); } catch { /* Report the same error for malformed URLs. */ }
+      if (url?.protocol !== 'wss:' || url.username || url.password || url.hash) throw new Error('Network access requires a secure wss:// Wisp proxy URL without credentials or a fragment, or a vless:// link');
+    }
   }
   return { enabled: settings.enabled === true, networkEnabled: settings.networkEnabled === true, wispUrl, distro: settings.distro, memoryMiB: settings.memoryMiB };
+}
+
+// The `wispUrl` setting holds either a wss:// Wisp proxy URL or a vless:// (type=ws, security=tls) link.
+export function sandboxNetBackend(wispUrl) {
+  if (!isVlessLink(wispUrl)) return { kind: 'wisp', servers: wispUrl };
+  const endpoint = parseVlessLink(wispUrl);
+  for (const warning of endpoint.warnings) console.warn(`[sandbox] vless: ${warning}`);
+  return { kind: 'vless', url: endpoint.url, uuid: endpoint.uuid, dns: 'fake' };
 }
 
 export const SANDBOX_JOB_MAX_TIMEOUT_MS = 3600000;

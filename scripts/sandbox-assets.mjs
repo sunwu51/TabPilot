@@ -54,6 +54,20 @@ export function extractWorkers(source) {
   return { source: replace(source, edits), workers };
 }
 
+// unkernel registers net backends in an object inside the kernel worker, which cannot be extended from outside.
+// Add the VLESS backend (src/sandbox/vless-backend.js, one self-contained function) to that source at build time.
+const VLESS_FN = '__unkVlessBackend';
+export function injectVlessBackend(webWorker, backendSource) {
+  const anchor = 'backends:{wisp:';
+  if (webWorker.split(anchor).length !== 2) throw new Error('unkernel net backend registry changed; review the VLESS injection');
+  const fn = backendSource.replace(/^\/\/.*\n/gm, '').trim().replace(/^export function vlessBackend\(/, `function ${VLESS_FN}(`);
+  if (!fn.startsWith(`function ${VLESS_FN}(`) || /^export\b/m.test(fn)) throw new Error('vless-backend.js must be a single exported function vlessBackend');
+  const at = webWorker.indexOf(anchor) + 'backends:{'.length;
+  return `${webWorker.slice(0, at)}vless:(e,t)=>${VLESS_FN}(e,t),${webWorker.slice(at)}
+;${fn}
+`;
+}
+
 export async function buildSandboxAssets(outDir) {
   const require = createRequire(import.meta.url);
   const pkg = dirname(require.resolve('unkernel/package.json'));
@@ -64,6 +78,7 @@ export async function buildSandboxAssets(outDir) {
   await mkdir(join(out, '_chunks'), { recursive: true });
   const { source, workers } = extractWorkers(await readFile(require.resolve('unkernel/web'), 'utf8'));
   await writeFile(join(out, 'unkernel-web.mjs'), source);
+  workers.set('web', injectVlessBackend(workers.get('web'), await readFile(new URL('../src/sandbox/vless-backend.js', import.meta.url), 'utf8')));
   for (const [name, code] of workers) await writeFile(join(out, 'workers', `${name}.js`), code);
   await copyFile(join(pkg, 'dist/_chunks/core.mjs'), join(out, '_chunks/core.mjs'));
   await copyFile(require.resolve('unkernel/unkernel.wasm'), join(out, 'unkernel.wasm'));

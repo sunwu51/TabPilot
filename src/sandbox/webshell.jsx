@@ -14,6 +14,7 @@ import { LocaleProvider, useI18n, tr as L } from '../i18n';
 import { Badge, Card, Checkbox } from '@sunwu51/camel-ui';
 import { UiButton, UiInput, UiSelect } from '../component/ui/Controls';
 import { WISP_PRESETS } from '../api/sandbox/shared';
+import { isVlessLink, parseVlessLink } from '../api/sandbox/vless';
 
 function App() {
   const { locale } = useI18n();
@@ -115,6 +116,8 @@ function App() {
 
   const distroOptions = Object.entries(SANDBOX_DISTROS).map(([value, label]) => ({ value, label }));
   const memoryOptions = SANDBOX_MEMORY_OPTIONS.map(value => ({ value, label: `${value} MiB` }));
+  let vlessWarnings = [];
+  if (isVlessLink(settings.wispUrl)) { try { vlessWarnings = parseVlessLink(settings.wispUrl).warnings; } catch { /* save reports the error */ } }
   const wispOptions = [
     { value: 'mercury', label: `Mercury Workshop (${L('公开', 'public')})` },
     { value: 'anura', label: `Anura (${L('公开', 'public')})` },
@@ -141,9 +144,10 @@ function App() {
         <p className="sandbox-muted">{L('关机后可更换镜像或内存，保存后下次启动生效。Alpine / Debian 各自保留文件和 Skills；内存调整不影响磁盘。', 'Change image or memory after shutdown, then save for the next boot. Alpine and Debian retain separate files and Skills. Memory changes preserve disk data.')}</p>
         <p className="sandbox-muted">{L('首次使用镜像需联网下载并校验：Alpine 约 4 MB，Debian 约 78 MB。缓存后可离线启动；镜像下载独立于下方的沙盒联网开关。', 'Images download and verify on first use: Alpine about 4 MB, Debian about 78 MB. Cached images work offline. Image downloads are independent of guest network access below.')}</p>
         <Checkbox isSelected={settings.networkEnabled} onChange={networkEnabled => setSettings({ ...settings, networkEnabled })} isDisabled={busy}>{L("允许沙盒访问网络", "Allow network access")}</Checkbox>
-        <UiSelect label={L('Wisp 服务器', 'Wisp server')} value={wispPreset} options={wispOptions} onChange={setWispPreset} />
-        {wispPreset === 'custom' && <UiInput type="url" label={L('Wisp 代理地址', 'Wisp proxy URL')} placeholder="wss://your-proxy.example/wisp/" value={settings.wispUrl} onChange={wispUrl => setSettings({ ...settings, wispUrl })} />}
-        <p className="sandbox-muted">{L("网络默认关闭。启用后流量经过你填写的代理，中继可见连接目标和未加密内容。安装软件需要联网。", "Network is off by default. The selected proxy can see destinations and unencrypted data. Installing packages requires networking.")}</p>
+        <UiSelect label={L('网络代理', 'Network proxy')} value={wispPreset} options={wispOptions} onChange={setWispPreset} />
+        {wispPreset === 'custom' && <UiInput type="text" label={L('Wisp 地址或 VLESS 链接', 'Wisp URL or VLESS link')} placeholder="wss://your-proxy.example/wisp/  |  vless://uuid@host:443?type=ws&security=tls&path=/ws" value={settings.wispUrl} onChange={wispUrl => setSettings({ ...settings, wispUrl })} />}
+        {wispPreset === 'custom' && vlessWarnings.map(warning => <p key={warning} className="sandbox-muted">{warning}</p>)}
+        <p className="sandbox-muted">{L("网络默认关闭。启用后流量经过你填写的代理（Wisp 或 VLESS+WebSocket+TLS），中继可见连接目标和未加密内容。VLESS 链接含 UUID，等同密码。安装软件需要联网。", "Network is off by default. The selected proxy (Wisp, or VLESS over WebSocket+TLS) can see destinations and unencrypted data. A VLESS link contains a UUID that acts like a password. Installing packages requires networking.")}</p>
         <UiButton variant="primary" onClick={save} disabled={busy || active}>{L("保存设置", "Save settings")}</UiButton>{active && <p className="sandbox-muted">{L("先关机再修改设置。", "Shut down before changing settings.")}</p>}
       </div></Card>
       <Card className="sandbox-card"><h2>{L("数据与运行", "Data and runtime")}</h2><div className="sandbox-stack"><p className="sandbox-muted">{L("已同步的系统改动和文件会跨浏览器重启保留。异常断电可能丢失未同步写入。手动关机会取消运行中的命令。", "Synced files survive browser restarts. Abrupt shutdown may lose unsynced writes. Manual shutdown cancels running commands.")}</p><p className="sandbox-muted">{L("Agent 调用沙盒工具无需审批。暂不支持外部 MCP 和定时任务。", "Agent tools run without approval inside the sandbox. External MCP and scheduled tasks are unavailable.")}</p><a href={chrome.runtime.getURL('sandbox/NOTICE.txt')} target="_blank" rel="noreferrer">{L("开源组件与许可 ↗", "Open source and licenses ↗")}</a>

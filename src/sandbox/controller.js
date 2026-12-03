@@ -3,7 +3,7 @@ import { parseListeningPorts } from './listeningPorts';
 import { ExecJob } from './jobs';
 import {
   SANDBOX_DEFAULT_SETTINGS, SANDBOX_DISTROS, sandboxDisk, SANDBOX_IDLE_MS, SANDBOX_BOOT_TIMEOUT_MS, SANDBOX_IMAGE_TIMEOUT_MS,
-  SANDBOX_MAX_FILE_BYTES, SANDBOX_SKILLS_DIR, SANDBOX_SKILLS_SCAN_SCRIPT, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings,
+  SANDBOX_MAX_FILE_BYTES, SANDBOX_SKILLS_DIR, SANDBOX_SKILLS_SCAN_SCRIPT, SANDBOX_MAX_OUTPUT_BYTES, normalizeSandboxSettings, sandboxNetBackend,
   sandboxTimeoutMs, sandboxWaitMs, validateSandboxOperation, base64ToBytes, bytesToBase64
 } from '../api/sandbox/shared';
 
@@ -106,7 +106,7 @@ export class SandboxController {
           worker: true, cpus: 1, memoryMiB: this.settings.memoryMiB, jit: true,
           distro: this.imageUrl,
           disks: [{ kind: 'data', template: 'bundled', ...sandboxDisk(this.settings.distro), size: 2 * 1024 ** 3 }],
-          ...(this.settings.networkEnabled ? { net: { kind: 'net', backend: { kind: 'wisp', servers: this.settings.wispUrl } } } : {}),
+          ...(this.settings.networkEnabled ? { net: { kind: 'net', backend: sandboxNetBackend(this.settings.wispUrl) } } : {}),
           signal: this.bootAbort.signal,
           onProgress: reportProgress,
           onDiskError: (_index, error) => { this.error = `Disk write failed: ${error.message}`; },

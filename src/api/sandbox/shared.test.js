@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeSandboxSettings, validateSandboxOperation, sandboxTimeoutMs } from './shared';
+import { normalizeSandboxSettings, validateSandboxOperation, sandboxTimeoutMs, sandboxNetBackend } from './shared';
 
 describe('sandbox input boundaries', () => {
+  it('accepts a VLESS+WS+TLS link in place of a Wisp URL and rejects unusable ones', () => {
+    const uuid = '11111111-2222-3333-4444-555555555555';
+    const link = `vless://${uuid}@proxy.example:443?type=ws&security=tls&path=%2Fws#node`;
+    expect(normalizeSandboxSettings({ networkEnabled: true, wispUrl: link }).wispUrl).toBe(link);
+    expect(sandboxNetBackend(link)).toEqual({ kind: 'vless', url: 'wss://proxy.example/ws', uuid, dns: 'fake' });
+    expect(sandboxNetBackend('wss://proxy.example/wisp/')).toEqual({ kind: 'wisp', servers: 'wss://proxy.example/wisp/' });
+    expect(() => normalizeSandboxSettings({ networkEnabled: true, wispUrl: link.replace('security=tls', 'security=none') })).toThrow('security=tls');
+    expect(() => normalizeSandboxSettings({ networkEnabled: true, wispUrl: link.replace('type=ws', 'type=tcp') })).toThrow('Invalid VLESS link');
+    expect(() => normalizeSandboxSettings({ networkEnabled: true, wispUrl: link.replace('security=tls', 'security=reality') })).toThrow('REALITY');
+  });
   it('defaults to disabled and requires an explicit secure Wisp proxy', () => {
     expect(normalizeSandboxSettings()).toEqual({ enabled: false, networkEnabled: false, wispUrl: '', distro: 'alpine', memoryMiB: 256 });
     expect(() => normalizeSandboxSettings({ networkEnabled: true, wispUrl: 'https://example.com/' })).toThrow('wss://');
