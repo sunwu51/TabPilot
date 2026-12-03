@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { exportFile, listFiles, parseFileList } from './files';
+import { exportFile, importFile, listFiles, parseFileList } from './files';
 
 const event = () => {
   const listeners = new Set();
@@ -51,5 +51,37 @@ describe('sandbox file browser and export', () => {
     await expect(exportFile(host, port, '/root', () => false)).rejects.toThrow('regular file');
     expect(port.postMessage).not.toHaveBeenCalledWith({ kind: 'complete' });
     expect(host.transfers.size).toBe(0);
+  });
+});
+
+describe('sandbox upload', () => {
+  it.each([0, 1])('streams binary data and only completes on successful publish (exit %s)', async code => {
+    const { vm, host, port } = fixture();
+    const chunks = [];
+    let finish;
+    const ended = new Promise(resolve => { finish = resolve; });
+    vm.sync = vi.fn(async () => true);
+    const process = {
+      stdin: new WritableStream({ write(chunk) { chunks.push(chunk); }, close() { finish({ type: 'exit', code }); } }),
+      stdout: new ReadableStream({ start(c) { c.close(); } }),
+      stderr: new ReadableStream({ start(c) { if (code) c.enqueue(new TextEncoder().encode('File exists')); c.close(); } }),
+      ended, close: vi.fn(async () => {})
+    };
+    vm.spawn.mockResolvedValue(process);
+    let sent = false;
+    port.postMessage.mockImplementation(message => {
+      if (message.kind === 'ack') queueMicrotask(() => {
+        port.onMessage.emit(sent ? { kind: 'end' } : { kind: 'chunk', data: 'AP+A' }); sent = true;
+      });
+    });
+    const result = importFile(host, port, '/root/a$(whoami).zip', () => false);
+    if (code) await expect(result).rejects.toThrow('File exists');
+    else await result;
+    expect(chunks).toEqual([new Uint8Array([0, 255, 128])]);
+    expect(vm.spawn.mock.calls[0][1].at(-1)).toBe('/root/a$(whoami).zip');
+    expect(port.postMessage.mock.calls.some(([m]) => m.kind === 'complete')).toBe(!code);
+    expect(vm.sync).toHaveBeenCalledTimes(code ? 0 : 1);
+    expect(host.transfers.size).toBe(0);
+    expect(process.close).toHaveBeenCalled();
   });
 });

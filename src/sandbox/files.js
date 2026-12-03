@@ -1,4 +1,4 @@
-import { bytesToBase64 } from '../api/sandbox/shared';
+import { bytesToBase64, base64ToBytes } from '../api/sandbox/shared';
 
 export function validateFilePath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || path.length > 4096) throw new Error('Expected an absolute Linux path');
@@ -93,6 +93,59 @@ export async function exportFile(host, port, path, disconnected) {
       port.onDisconnect.removeListener(onDisconnect);
       port.onMessage.removeListener(acknowledge);
       reader?.releaseLock();
+      await process?.close().catch(() => {});
+    }
+  });
+}
+
+// Stage uploads beside the destination; publish only after all bytes arrive.
+export async function importFile(host, port, path, disconnected) {
+  validateFilePath(path);
+  return withTransfer(host, async signal => {
+    let process, writer, pending, timer;
+    const cancel = () => { pending?.reject(new Error('Upload cancelled')); void process?.close().catch(() => {}); };
+    const receive = message => {
+      if (!pending) return;
+      const waiter = pending; pending = null; clearTimeout(timer); waiter.resolve(message);
+    };
+    const next = () => new Promise((resolve, reject) => {
+      pending = { resolve, reject };
+      timer = setTimeout(() => reject(new Error('Upload sender timed out')), 30000);
+    });
+    signal.addEventListener('abort', cancel);
+    port.onDisconnect.addListener(cancel);
+    port.onMessage.addListener(receive);
+    try {
+      const vm = await host.boot();
+      if (signal.aborted || disconnected()) throw new Error('Upload cancelled');
+      process = await vm.spawn('/bin/sh', ['-c', `tmp=$(mktemp "$1.tabpilot-upload-XXXXXX") || exit 1
+trap 'rm -f -- "$tmp"' EXIT
+cat > "$tmp" && ln -T -- "$tmp" "$1"`, 'import-file', path], { user: 'root', pty: false, signal });
+      writer = process.stdin.getWriter();
+      const errors = new Response(process.stderr).text().catch(error => error.message);
+      const output = new Response(process.stdout).text().catch(() => '');
+      for (;;) {
+        if (signal.aborted || disconnected()) throw new Error('Upload cancelled');
+        const messagePromise = next();
+        port.postMessage({ kind: 'ack' });
+        const message = await messagePromise;
+        if (message.kind === 'end') break;
+        if (message.kind !== 'chunk' || typeof message.data !== 'string' || message.data.length > 262144) throw new Error('Invalid upload chunk');
+        await writer.write(base64ToBytes(message.data));
+      }
+      await writer.close();
+      const end = await process.ended;
+      const error = await errors;
+      await output;
+      if (end.type !== 'exit' || end.code !== 0) throw new Error(error || 'File upload failed (destination may already exist)');
+      if (!await vm.sync({ timeout: 10000 })) throw new Error('File uploaded but disk sync failed');
+      port.postMessage({ kind: 'complete' });
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', cancel);
+      port.onDisconnect.removeListener(cancel);
+      port.onMessage.removeListener(receive);
+      writer?.releaseLock();
       await process?.close().catch(() => {});
     }
   });
