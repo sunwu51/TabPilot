@@ -1,4 +1,4 @@
-import { bytesToBase64, base64ToBytes } from '../api/sandbox/shared';
+import { bytesToBase64, base64ToBytes, SANDBOX_MAX_UPLOAD_BYTES } from '../api/sandbox/shared';
 
 export function validateFilePath(path) {
   if (typeof path !== 'string' || !path.startsWith('/') || path.includes('\0') || path.length > 4096) throw new Error('Expected an absolute Linux path');
@@ -99,10 +99,16 @@ export async function exportFile(host, port, path, disconnected) {
 }
 
 // Stage uploads beside the destination; publish only after all bytes arrive.
-export async function importFile(host, port, path, disconnected) {
+export function validateUploadSize(size) {
+  if (!Number.isSafeInteger(size) || size < 0 || size > SANDBOX_MAX_UPLOAD_BYTES) throw new Error('Upload files must not exceed 512 MiB');
+}
+
+export async function importFile(host, port, path, disconnected, size) {
+  validateUploadSize(size);
   validateFilePath(path);
   return withTransfer(host, async signal => {
     let process, writer, pending, timer;
+    let received = 0;
     const cancel = () => { pending?.reject(new Error('Upload cancelled')); void process?.close().catch(() => {}); };
     const receive = message => {
       if (!pending) return;
@@ -129,9 +135,16 @@ cat > "$tmp" && ln -T -- "$tmp" "$1"`, 'import-file', path], { user: 'root', pty
         const messagePromise = next();
         port.postMessage({ kind: 'ack' });
         const message = await messagePromise;
-        if (message.kind === 'end') break;
+        if (message.kind === 'end') {
+          if (received !== size) throw new Error('Upload size does not match declared file size');
+          break;
+        }
         if (message.kind !== 'chunk' || typeof message.data !== 'string' || message.data.length > 262144) throw new Error('Invalid upload chunk');
-        await writer.write(base64ToBytes(message.data));
+        const chunk = base64ToBytes(message.data);
+        validateUploadSize(received + chunk.length);
+        if (received + chunk.length > size) throw new Error('Upload exceeds declared file size');
+        await writer.write(chunk);
+        received += chunk.length;
       }
       await writer.close();
       const end = await process.ended;

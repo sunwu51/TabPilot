@@ -2,7 +2,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useRef, useState } from 'react';
 import { sandboxRequest } from '../api/sandbox/client';
-import { base64ToBytes, bytesToBase64 } from '../api/sandbox/shared';
+import { base64ToBytes, bytesToBase64, SANDBOX_MAX_UPLOAD_BYTES } from '../api/sandbox/shared';
 import { Card } from '@sunwu51/camel-ui';
 import { UiButton, UiInput } from '../component/ui/Controls';
 import { tr as L } from '../i18n';
@@ -40,6 +40,9 @@ export default function FilesPanel({ enabled }) {
 
   const upload = async file => {
     if (!file || !directory || transferring) return;
+    if (file.size > SANDBOX_MAX_UPLOAD_BYTES) {
+      setError(L('上传文件不能超过 512 MiB', 'Upload files must not exceed 512 MiB')); setNotice(''); return;
+    }
     const target = (directory.path === '/' ? '' : directory.path) + '/' + file.name;
     setUploading(true); setError(''); setNotice(''); setProgress(0);
     let port, rejectTransfer, cancelled = false;
@@ -65,7 +68,7 @@ export default function FilesPanel({ enabled }) {
             if (mounted.current) setProgress(bytes);
           })().catch(reject);
         });
-        port.postMessage({ kind: 'import', path: target });
+        port.postMessage({ kind: 'import', path: target, size: file.size });
       });
       if (mounted.current && !cancelled) {
         await browse(directory.path);
@@ -138,7 +141,7 @@ export default function FilesPanel({ enabled }) {
   };
 
   return <Card className="sandbox-card sandbox-files" aria-label={L('文件传输', 'File transfer')}>
-    <div className="sandbox-files-header"><div><h2>{L('文件传输', 'File transfer')}</h2><p className="sandbox-muted">{L('上传文件到当前目录（不覆盖同名文件），或选择文件下载。文件夹请先打包为 zip。', 'Upload files to the current directory (existing files are preserved), or select a file to download. Zip folders first.')}</p></div><UiButton disabled={!enabled || busy || transferring} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</UiButton></div>
+    <div className="sandbox-files-header"><div><h2>{L('文件传输', 'File transfer')}</h2><p className="sandbox-muted">{L('上传文件到当前目录（最大 512 MiB，不覆盖同名文件），或选择文件下载。文件夹请先打包为 zip。', 'Upload files to the current directory (maximum 512 MiB; existing files are preserved), or select a file to download. Zip folders first.')}</p></div><UiButton disabled={!enabled || busy || transferring} onClick={() => { setOpen(!open); if (!open) void browse(path); }}>{open ? L('收起', 'Collapse') : L('浏览文件', 'Browse files')}</UiButton></div>
     {error && <p className="sandbox-ports-error" role="alert">{error}</p>}
     {notice && <p className="sandbox-notice" role="status">{notice}</p>}
     {open && <>

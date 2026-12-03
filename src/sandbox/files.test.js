@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { exportFile, importFile, listFiles, parseFileList } from './files';
+import { exportFile, importFile, validateUploadSize, listFiles, parseFileList } from './files';
 
 const event = () => {
   const listeners = new Set();
@@ -55,6 +55,14 @@ describe('sandbox file browser and export', () => {
 });
 
 describe('sandbox upload', () => {
+  it('accepts exactly 512 MiB and rejects larger or invalid sizes before boot', async () => {
+    expect(() => validateUploadSize(512 * 1024 * 1024)).not.toThrow();
+    const { host, port } = fixture();
+    for (const size of [512 * 1024 * 1024 + 1, -1, NaN, undefined]) {
+      await expect(importFile(host, port, '/root/test', () => false, size)).rejects.toThrow('512 MiB');
+    }
+    expect(host.boot).not.toHaveBeenCalled();
+  });
   it.each([0, 1])('streams binary data and only completes on successful publish (exit %s)', async code => {
     const { vm, host, port } = fixture();
     const chunks = [];
@@ -74,7 +82,7 @@ describe('sandbox upload', () => {
         port.onMessage.emit(sent ? { kind: 'end' } : { kind: 'chunk', data: 'AP+A' }); sent = true;
       });
     });
-    const result = importFile(host, port, '/root/a$(whoami).zip', () => false);
+    const result = importFile(host, port, '/root/a$(whoami).zip', () => false, 3);
     if (code) await expect(result).rejects.toThrow('File exists');
     else await result;
     expect(chunks).toEqual([new Uint8Array([0, 255, 128])]);

@@ -49,7 +49,7 @@ chrome.runtime.onConnect.addListener(port => {
     port.onMessage.addListener(message => {
       if (message.kind !== (port.name === 'sandbox-import' ? 'import' : 'export') || started) return;
       started = true;
-      (port.name === 'sandbox-import' ? importFile : exportFile)(host, port, message.path, () => disconnected)
+      (port.name === 'sandbox-import' ? importFile : exportFile)(host, port, message.path, () => disconnected, message.size)
         .catch(error => { try { if (!disconnected) port.postMessage({ kind: 'error', error: error.message }); } catch { /* Page closed. */ } })
         .finally(() => port.disconnect());
     });
