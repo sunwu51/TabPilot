@@ -64,8 +64,10 @@ code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .sandbox-port-state { font-size: 11px; color: var(--c-fg-muted); }
 .sandbox-port-address { display: block; margin-top: 4px; font: 11px ui-monospace, Consolas, monospace; color: var(--c-fg-muted); overflow-wrap: anywhere; }
 .sandbox-port-actions { display: flex; gap: 8px; align-items: center; }
-.sandbox-port-open { display: inline-flex; gap: 6px; align-items: center; padding: 3px 10px; border: 2px solid var(--c-line); border-radius: var(--r-sm); background: var(--c-primary); color: var(--btn-fg, var(--c-fg)); font-size: 12px; font-weight: 700; text-decoration: none; white-space: nowrap; }
-.sandbox-port-open.is-disabled { pointer-events: none; opacity: .45; }
+/* Rendered as `<a class="button button-sm sandbox-port-open">`: camel-ui's .button supplies the shadow,
+   hover lift and press animation; only link-specific resets live here. */
+.sandbox-port-open { color: var(--btn-fg); text-decoration: none; white-space: nowrap; }
+.sandbox-port-open.is-disabled { pointer-events: none; opacity: .45; box-shadow: var(--shadow-muted-sm); }
 .sandbox-port-manual-body { padding-top: 6px; font-size: 12px; }
 .sandbox-port-manual-body form { display: flex; flex-direction: row; flex-wrap: nowrap; gap: 8px; align-items: flex-start; }
 .sandbox-port-manual-body form > :first-child { flex: 0 1 140px; width: 140px; min-width: 0; }
