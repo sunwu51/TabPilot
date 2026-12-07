@@ -107,6 +107,7 @@ const ChatMessage = memo(function ChatMessage({
               <div className="chat-msg-time-row">
                 <div>{formatTime(sentAt)}</div>
                 {typeof durationMs === "number" && <div className="chat-msg-duration">{formatDuration(durationMs)}</div>}
+                <MemoryRecallBadge memoryContext={msg.memoryContext} />
               </div>
             )}
           </div>
@@ -164,6 +165,7 @@ const ChatMessage = memo(function ChatMessage({
             <div className="chat-msg-time-row">
               <div>{formatTime(sentAt)}</div>
               {typeof durationMs === "number" && <div className="chat-msg-duration">{formatDuration(durationMs)}</div>}
+              <MemoryRecallBadge memoryContext={msg.memoryContext} />
             </div>
           )}
         </div>
@@ -1038,6 +1040,20 @@ function normalizeInjectedUserContext(context) {
   const skills = Array.isArray(context?.skills) ? context.skills.filter(skill => skill?.path) : [];
   if (tabs.length === 0 && skills.length === 0) return null;
   return { tabs, skills };
+}
+
+function MemoryRecallBadge({ memoryContext }) {
+  const recalled = Array.isArray(memoryContext?.recalled) ? memoryContext.recalled : [];
+  if (recalled.length === 0) return null;
+  const title = [
+    tr("自动召回的长期记忆：", "Auto-recalled memories:"),
+    ...recalled.map(item => `· ${item.subject}`)
+  ].join("\n");
+  return (
+    <div className="chat-msg-memory" title={title}>
+      {tr(`记忆 ×${recalled.length}`, `Memory ×${recalled.length}`)}
+    </div>
+  );
 }
 
 function InjectedUserContextBlock({ context }) {

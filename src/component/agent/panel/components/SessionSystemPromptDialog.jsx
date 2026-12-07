@@ -7,7 +7,7 @@ import { useLocalizedDom, tr } from "../../../../i18n";
 const SYSTEM_PROMPT_PLACEHOLDER =
   "例如：你是一位情感大师，擅长共情、倾听和温柔地拆解亲密关系问题。回答时先复述用户感受，再给出具体可执行的沟通建议；避免评判，语气温暖、真诚、稳定。";
 
-export function SessionSystemPromptDialogBody({ initialValue = "", initiallyApplyToNewSessions = false, onSave }) {
+export function SessionSystemPromptDialogBody({ initialValue = "", initiallyApplyToNewSessions = false, onSave, children }) {
   const [draft, setDraft] = useState(initialValue || "");
   const [applyToNewSessions, setApplyToNewSessions] = useState(!!initiallyApplyToNewSessions);
   const [saving, setSaving] = useState(false);
@@ -56,7 +56,8 @@ export function SessionSystemPromptDialogBody({ initialValue = "", initiallyAppl
       </label>
       <div className="schedule-dialog-actions">
         <Button
-          className="!min-h-8 !px-3 !text-xs !whitespace-nowrap !bg-gray-100 !text-gray-700 !border !border-gray-300 hover:!bg-gray-200"
+          variant="neutral"
+          className="!min-h-8 !px-3 !text-xs !whitespace-nowrap"
           onPress={closeDialog}
           isDisabled={saving}
         >
@@ -70,6 +71,7 @@ export function SessionSystemPromptDialogBody({ initialValue = "", initiallyAppl
           {saving ? "保存中..." : "保存"}
         </Button>
       </div>
+      {children}
     </div>
   );
 }

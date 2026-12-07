@@ -78,6 +78,14 @@
   padding-right: 2px;
 }
 
+/* Auto-recalled memory note under a user message; as quiet as the timestamp. */
+.chat-msg-memory {
+  margin-top: 2px;
+  color: #9ca3af;
+  font-size: 10px;
+  cursor: help;
+}
+
 .chat-msg-user-inner {
   display: flex;
   flex-direction: row-reverse;

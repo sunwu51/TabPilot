@@ -105,7 +105,7 @@ export function UserInputRequestCard({ request, onSubmit, onCancel }) {
         ))}
       </div>
       <div className="chat-input-actions" style={{ justifyContent: "flex-end", gap: "6px" }}>
-        <Button className="!text-xs" onPress={onCancel}>取消</Button>
+        <Button variant="neutral" className="!text-xs" onPress={onCancel}>取消</Button>
         <Button className="!text-xs" isDisabled={!canSubmit} onPress={() => onSubmit(answers)}>提交</Button>
       </div>
     </Card>
