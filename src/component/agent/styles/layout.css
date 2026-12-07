@@ -1,5 +1,11 @@
 /* ========== Chat layout ========== */
 .agent-panel {
+  /* camel's light neutrals are warm (#fbfaf6 / #efeee8); the assistant uses pure white
+     and cool grays instead. */
+  --c-bg: #ffffff;
+  --c-muted: #f3f4f6;
+  --agent-popover-bg: #f3f4f6;
+  --agent-selected-bg: #d6ebfb;
   position: absolute;
   top: 0;
   left: 0;
@@ -7,6 +13,24 @@
   bottom: 0;
   display: flex;
   flex-direction: column;
+  background: var(--c-bg);
+}
+
+/* Dark mode: same selectors camel uses, so the local overrides above don't leak into it. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .agent-panel {
+    --c-bg: #1c1c21;
+    --c-muted: #2a2a31;
+    --agent-popover-bg: #26262c;
+    --agent-selected-bg: #2e3d63;
+  }
+}
+
+:root[data-theme="dark"] .agent-panel {
+  --c-bg: #1c1c21;
+  --c-muted: #2a2a31;
+  --agent-popover-bg: #26262c;
+  --agent-selected-bg: #2e3d63;
 }
 /* ========== Empty state ========== */
 .chat-empty {

@@ -61,13 +61,16 @@
 
 .system-prompt-textarea {
   width: 100%;
-  min-height: 220px;
+  min-height: 132px;
   max-height: 50vh;
   box-sizing: border-box;
-  border: 1px solid #d1d5db;
-  border-radius: 8px;
-  padding: 10px 12px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-md);
+  padding: 8px 10px;
   resize: vertical;
+  background: var(--c-surface);
+  color: var(--c-fg);
+  box-shadow: var(--shadow-sm);
   font-size: 13px;
   line-height: 1.5;
   font-family: inherit;
@@ -75,7 +78,13 @@
 
 .system-prompt-textarea:focus {
   outline: none;
-  border-color: #3b82f6;
+  box-shadow: var(--shadow-focus);
+}
+
+.system-prompt-profile {
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 2px solid var(--c-muted);
 }
 
 .system-prompt-default-toggle {

@@ -354,7 +354,7 @@ export default function McpConfig({ onToolsChanged }) {
 
   return (
     <Dialog trigger={
-      <Button className="!text-xs !whitespace-nowrap !bg-gray-100 !text-gray-700 !border !border-gray-300 hover:!bg-gray-200">
+      <Button variant="neutral" className="!text-xs !whitespace-nowrap">
         MCP{connectedCount > 0 ? ` (${totalTools})` : ""}
       </Button>
     }>

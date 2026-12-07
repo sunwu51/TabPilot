@@ -6,6 +6,7 @@
 @import "./styles/messages.css";
 @import "./styles/markdown.css";
 @import "./styles/input.css";
+@import "./styles/model-quick.css";
 @import "./styles/search.css";
 @import "./styles/mention.css";
 @import "./styles/tools.css";

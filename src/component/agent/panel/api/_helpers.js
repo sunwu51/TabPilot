@@ -13,6 +13,7 @@ export function buildPlainApiMessage(msg, options = {}) {
     "_usageModel",
     "displayContent",
     "injectedUserContext",
+    "memoryContext",
     "imageRefs",
     "imageEditMeta"
   ]) {

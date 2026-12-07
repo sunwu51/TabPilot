@@ -78,6 +78,14 @@
   padding-right: 2px;
 }
 
+/* Auto-recalled memory note under a user message; as quiet as the timestamp. */
+.chat-msg-memory {
+  margin-top: 2px;
+  color: #9ca3af;
+  font-size: 10px;
+  cursor: help;
+}
+
 .chat-msg-user-inner {
   display: flex;
   flex-direction: row-reverse;
@@ -599,4 +607,13 @@
 
 .chat-citation-link:hover {
   text-decoration: underline;
+}
+
+/* Camel-style hard offset shadow, tinted to each bubble so it stays quiet. */
+.chat-bubble-user {
+  box-shadow: 2px 2px 0 0 #93c5fd;
+}
+
+.chat-bubble-assistant {
+  box-shadow: 2px 2px 0 0 #d1d5db;
 }

@@ -42,30 +42,27 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  border: 1px solid #bfdbfe;
-  border-radius: 999px;
-  padding: 3px 7px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  padding: 1px 6px;
+  background: var(--c-primary-tint);
+  color: var(--c-fg);
+  font-weight: 700;
   cursor: pointer;
   font-size: 12px;
   line-height: 1.25;
 }
 
 .chat-mention-chip:hover {
-  border-color: #60a5fa;
-  background: #dbeafe;
+  background: var(--c-primary);
 }
 
 .chat-mention-skill-chip {
-  border-color: #c4b5fd;
-  background: #f5f3ff;
-  color: #5b21b6;
+  background: color-mix(in srgb, var(--w-violet) 25%, var(--c-surface));
 }
 
 .chat-mention-skill-chip:hover {
-  border-color: #a78bfa;
-  background: #ede9fe;
+  background: var(--w-violet);
 }
 
 .chat-mention-chip-title {
@@ -79,7 +76,7 @@
 
 .chat-mention-chip-remove {
   flex: 0 0 auto;
-  color: #2563eb;
+  color: var(--c-fg);
   font-weight: 700;
 }
 

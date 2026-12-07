@@ -2,95 +2,108 @@
 .chat-search-input-wrap {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
 }
 
 .chat-search-close-inline-btn {
   flex-shrink: 0;
   width: 28px;
   height: 28px;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  background: #fff;
-  color: #6b7280;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-fg);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   font-size: 13px;
+  font-weight: 700;
   line-height: 1;
 }
 
 .chat-search-close-inline-btn:hover {
-  border-color: #60a5fa;
-  background: #dbeafe;
-  color: #2563eb;
+  background: var(--c-danger);
+  color: var(--c-on-soft);
 }
 
 .chat-search-box {
-  border: 1px solid #93c5fd;
-  border-radius: 8px;
-  padding: 7px;
-  background: #eff6ff;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-md);
+  padding: 8px 10px 10px 8px;
+  background: var(--c-primary-tint);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 
 .chat-search-input {
   width: 100%;
   height: 30px;
   box-sizing: border-box;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  padding: 4px 8px;
-  background: #fff;
-  color: #111827;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  padding: 2px 8px;
+  background: var(--c-surface);
+  color: var(--c-fg);
+  box-shadow: var(--shadow-sm);
   font-size: 13px;
 }
 
 .chat-search-input:focus {
   outline: none;
-  border-color: #3b82f6;
-  box-shadow: 0 0 0 1px #bfdbfe;
+  box-shadow: var(--shadow-focus);
 }
 
 .chat-search-controls {
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 6px;
+  gap: 8px;
 }
 
 .chat-search-count {
   margin-right: auto;
-  color: #2563eb;
+  color: var(--c-primary-strong);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .chat-search-count-empty {
-  color: #dc2626;
+  color: var(--c-danger-text);
 }
 
 .chat-search-nav-btn {
   flex-shrink: 0;
-  border: 1px solid #bfdbfe;
-  border-radius: 6px;
-  padding: 3px 8px;
-  background: #fff;
-  color: #1f2937;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  padding: 1px 8px;
+  background: var(--c-surface);
+  color: var(--c-fg);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
   font-size: 12px;
+  font-weight: 700;
   line-height: 1.4;
+  transition: transform var(--dur) ease, box-shadow var(--dur) ease, background-color var(--dur) ease;
 }
 
 .chat-search-nav-btn:hover:not(:disabled) {
-  border-color: #60a5fa;
-  background: #dbeafe;
+  background: var(--c-muted);
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow);
+}
+
+.chat-search-nav-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0 0 0 0 var(--c-shadow);
 }
 
 .chat-search-nav-btn:disabled {
   cursor: not-allowed;
-  color: #9ca3af;
-  background: #f9fafb;
+  color: var(--c-fg-muted);
+  background: var(--c-muted);
+  border-color: var(--c-fg-muted);
+  box-shadow: var(--shadow-muted-sm);
 }
 
 .chat-search-raw-markdown {
@@ -108,25 +121,24 @@
 }
 
 .chat-global-search-status {
-  color: #6b7280;
+  color: var(--c-fg-muted);
   font-size: 12px;
   line-height: 1.4;
 }
 
 .chat-global-search-item {
   width: 100%;
-  border: 1px solid #bfdbfe;
-  border-radius: 7px;
-  padding: 7px 8px;
-  background: #fff;
-  color: #111827;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  padding: 6px 8px;
+  background: var(--c-surface);
+  color: var(--c-fg);
   cursor: pointer;
   text-align: left;
 }
 
 .chat-global-search-item:hover {
-  border-color: #60a5fa;
-  background: #f8fbff;
+  background: var(--c-muted);
 }
 
 .chat-global-search-title-row {
@@ -149,10 +161,10 @@
   flex-shrink: 0;
   min-width: 18px;
   height: 18px;
-  border-radius: 999px;
+  border-radius: var(--r-sm);
   padding: 0 6px;
-  background: #dbeafe;
-  color: #1d4ed8;
+  background: var(--c-primary-strong);
+  color: #fff;
   font-size: 11px;
   font-weight: 700;
   line-height: 18px;
@@ -161,13 +173,13 @@
 
 .chat-global-search-meta {
   margin-top: 3px;
-  color: #6b7280;
+  color: var(--c-fg-muted);
   font-size: 11px;
 }
 
 .chat-global-search-snippet {
   margin-top: 4px;
-  color: #374151;
+  color: var(--c-fg);
   font-size: 12px;
   line-height: 1.35;
   overflow-wrap: anywhere;

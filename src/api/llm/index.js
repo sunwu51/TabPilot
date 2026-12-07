@@ -22,6 +22,8 @@ export {
   resolveActiveImageConfig,
   resolveActiveLlmConfig,
   resolveKeywordSummaryLlmConfig,
+  resolveSupportsImageInput,
+  resolveSupportsToolImageInput,
   syncActiveModelFields
 } from "./core/modelProfiles";
 export { getLongToolArgumentFields, isLongToolArgumentName } from "./core/longToolArgs";

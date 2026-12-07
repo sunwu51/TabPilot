@@ -234,6 +234,87 @@ const CREATE_SUBAGENT_TOOL = {
   }
 };
 
+const MEMORY_TOOLS = [
+  {
+    name: "memory_search",
+    description: "Search built-in long-term memory when the user refers to earlier conversations, prior decisions, established preferences, recurring workflows, or asks whether you remember something. The host already auto-recalls memories that lexically match each user message, so call this for a targeted follow-up query (different wording, a specific entity, a related topic) when more context could help. The search is local and lexical; also use it when the user names a tool, script, or workflow you cannot find elsewhere, or when you lack context for their request; use the user's own wording first and retry with alternative wording if empty; write a concise query containing distinctive project names, products, people, error codes, decisions, symptoms, and likely alternative wording. Results must score at least 6. A zero-result response means no sufficiently relevant memory was found; continue normally and do not claim to remember.",
+    schema: {
+      type: "object",
+      properties: {
+        query: { type: "string", description: "Focused retrieval query. Include distinctive entities and phrases from the user's request rather than vague text such as 'last time'." },
+        limit: { type: "number", description: "Maximum results from 1 to 10. Defaults to 5." },
+        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"], description: "Optional memory type filter." },
+        scope: {
+          type: "object",
+          description: "Optional exact scope filter. Omit unless the relevant scope is known.",
+          properties: {
+            kind: { type: "string", description: "Scope kind, for example global, topic, project, domain, or person." },
+            value: { type: "string", description: "Scope value. Leave empty only for global scope." }
+          },
+          required: ["kind"]
+        },
+        minScore: { type: "number", description: "Optional stricter score threshold. Values below the built-in minimum of 6 are ignored." }
+      },
+      required: ["query"]
+    }
+  },
+  {
+    name: "memory_save",
+    description: "Save a durable long-term memory, or update an existing memory with the same scope, type, and subject. Save proactively in the same turn, without waiting to be asked, whenever the user asks you to remember something or states one of: explicit user preferences, corrections, stable decisions, recurring workflows, durable entity facts, and useful references. Do not save raw transcripts, secrets, temporary browser state, one-off task details, speculation, or facts readily derived from current code/page content. Choose a stable subject so repeated saves upsert instead of creating duplicates. Entities are specific named objects; keywords are alternative phrases, symptoms, actions, and use cases the user may later search for; always include the exact names the user used for it (e.g. their name for a script or feature).",
+    schema: {
+      type: "object",
+      properties: {
+        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"], description: "Kind of durable memory." },
+        subject: { type: "string", description: "Stable, concise identity of this memory. Reuse the same subject to update it later." },
+        summary: { type: "string", description: "Short self-contained retrieval summary, preferably under 150 Chinese characters or comparable length." },
+        content: { type: "string", description: "Complete durable conclusion and essential rationale, not a raw transcript." },
+        keywords: { type: "array", items: { type: "string" }, description: "5-12 likely future search phrases, including alternate wording, symptoms, actions, and use cases. Do not merely repeat subject or entities." },
+        entities: { type: "array", items: { type: "string" }, description: "Specific named projects, products, people, organizations, websites, repositories, models, providers, versions, or error identifiers." },
+        scope: {
+          type: "object",
+          properties: {
+            kind: { type: "string", description: "Scope kind, for example global, topic, project, domain, or person." },
+            value: { type: "string", description: "Scope value. Leave empty only for global scope." }
+          },
+          required: ["kind"]
+        },
+        importance: { type: "number", description: "Importance from 0 to 1. Defaults to 0.5; reserve high values for durable behavior-changing information." }
+      },
+      required: ["type", "subject", "summary", "content", "keywords", "entities", "scope"]
+    }
+  },
+  {
+    name: "memory_update",
+    description: "Update a memory by exact id after recalling it. Omitted fields keep their current values. Prefer memory_save with the same stable subject for normal upserts; use this tool when correcting or restructuring a specific recalled memory.",
+    schema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Exact memory id returned by memory_search." },
+        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"] },
+        subject: { type: "string" },
+        summary: { type: "string" },
+        content: { type: "string" },
+        keywords: { type: "array", items: { type: "string" } },
+        entities: { type: "array", items: { type: "string" } },
+        scope: { type: "object", properties: { kind: { type: "string" }, value: { type: "string" } }, required: ["kind"] },
+        importance: { type: "number" }
+      },
+      required: ["id"]
+    }
+  },
+  {
+    name: "memory_delete",
+    description: "Delete one outdated or unwanted long-term memory by exact id. Search first when the id is not already known. Never guess an id or delete merely because a current instruction temporarily differs from memory.",
+    schema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Exact memory id returned by memory_search." }
+      },
+      required: ["id"]
+    }
+  }
+];
+
 const CODE_MODE_TOOLS = [
   {
     name: "exec",
@@ -276,6 +357,9 @@ const CODE_MODE_TOOLS = [
   },
   ...PLAN_TOOLS,
   ...USER_INPUT_TOOLS,
+  // Memory tools are first-class here (not only via exec) so recall/save costs one call
+  // instead of a discovery round trip; otherwise the model almost never uses them.
+  ...MEMORY_TOOLS,
   CREATE_SUBAGENT_TOOL
 ];
 
@@ -909,84 +993,7 @@ export const TOOLS = [
       required: []
     }
   },
-  {
-    name: "memory_search",
-    description: "Search built-in long-term memory when the user refers to earlier conversations, prior decisions, established preferences, recurring workflows, or asks whether you remember something. Search only when historical context could materially help. The search is local and lexical; also use it when the user names a tool, script, or workflow you cannot find elsewhere, or when you lack context for their request; use the user's own wording first and retry with alternative wording if empty; write a concise query containing distinctive project names, products, people, error codes, decisions, symptoms, and likely alternative wording. Results must score at least 6. A zero-result response means no sufficiently relevant memory was found; continue normally and do not claim to remember.",
-    schema: {
-      type: "object",
-      properties: {
-        query: { type: "string", description: "Focused retrieval query. Include distinctive entities and phrases from the user's request rather than vague text such as 'last time'." },
-        limit: { type: "number", description: "Maximum results from 1 to 10. Defaults to 5." },
-        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"], description: "Optional memory type filter." },
-        scope: {
-          type: "object",
-          description: "Optional exact scope filter. Omit unless the relevant scope is known.",
-          properties: {
-            kind: { type: "string", description: "Scope kind, for example global, topic, project, domain, or person." },
-            value: { type: "string", description: "Scope value. Leave empty only for global scope." }
-          },
-          required: ["kind"]
-        },
-        minScore: { type: "number", description: "Optional stricter score threshold. Values below the built-in minimum of 6 are ignored." }
-      },
-      required: ["query"]
-    }
-  },
-  {
-    name: "memory_save",
-    description: "Selectively save a durable long-term memory, or update an existing memory with the same scope, type, and subject. Use for explicit user preferences, corrections, stable decisions, recurring workflows, durable entity facts, and useful references. Do not save raw transcripts, secrets, temporary browser state, one-off task details, speculation, or facts readily derived from current code/page content. Choose a stable subject so repeated saves upsert instead of creating duplicates. Entities are specific named objects; keywords are alternative phrases, symptoms, actions, and use cases the user may later search for; always include the exact names the user used for it (e.g. their name for a script or feature).",
-    schema: {
-      type: "object",
-      properties: {
-        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"], description: "Kind of durable memory." },
-        subject: { type: "string", description: "Stable, concise identity of this memory. Reuse the same subject to update it later." },
-        summary: { type: "string", description: "Short self-contained retrieval summary, preferably under 150 Chinese characters or comparable length." },
-        content: { type: "string", description: "Complete durable conclusion and essential rationale, not a raw transcript." },
-        keywords: { type: "array", items: { type: "string" }, description: "5-12 likely future search phrases, including alternate wording, symptoms, actions, and use cases. Do not merely repeat subject or entities." },
-        entities: { type: "array", items: { type: "string" }, description: "Specific named projects, products, people, organizations, websites, repositories, models, providers, versions, or error identifiers." },
-        scope: {
-          type: "object",
-          properties: {
-            kind: { type: "string", description: "Scope kind, for example global, topic, project, domain, or person." },
-            value: { type: "string", description: "Scope value. Leave empty only for global scope." }
-          },
-          required: ["kind"]
-        },
-        importance: { type: "number", description: "Importance from 0 to 1. Defaults to 0.5; reserve high values for durable behavior-changing information." }
-      },
-      required: ["type", "subject", "summary", "content", "keywords", "entities", "scope"]
-    }
-  },
-  {
-    name: "memory_update",
-    description: "Update a memory by exact id after recalling it. Omitted fields keep their current values. Prefer memory_save with the same stable subject for normal upserts; use this tool when correcting or restructuring a specific recalled memory.",
-    schema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Exact memory id returned by memory_search." },
-        type: { type: "string", enum: ["preference", "correction", "decision", "workflow", "entity", "reference"] },
-        subject: { type: "string" },
-        summary: { type: "string" },
-        content: { type: "string" },
-        keywords: { type: "array", items: { type: "string" } },
-        entities: { type: "array", items: { type: "string" } },
-        scope: { type: "object", properties: { kind: { type: "string" }, value: { type: "string" } }, required: ["kind"] },
-        importance: { type: "number" }
-      },
-      required: ["id"]
-    }
-  },
-  {
-    name: "memory_delete",
-    description: "Delete one outdated or unwanted long-term memory by exact id. Search first when the id is not already known. Never guess an id or delete merely because a current instruction temporarily differs from memory.",
-    schema: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Exact memory id returned by memory_search." }
-      },
-      required: ["id"]
-    }
-  },
+  ...MEMORY_TOOLS,
   {
     name: "stash_in_browser",
     description: "Stash arbitrary user-requested content or notes in the browser virtual filesystem with an optional expiration time. Stashes are stored per-extension and shared across all tabs. Use the dedicated memory tools instead for Agent long-term preferences, corrections, decisions, and cross-conversation recall. Not related to browser history or browsing records.",

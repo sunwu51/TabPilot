@@ -20,6 +20,8 @@ import {
   normalizeImageApiProtocol,
   normalizeLlmModelProfiles,
   normalizeStoredModelConfig,
+  resolveSupportsImageInput,
+  resolveSupportsToolImageInput,
   BUILTIN_TOOL_GROUPS,
   openHelloWorldPlayground,
   resolveImageApiRequestUrl
@@ -56,8 +58,8 @@ const DEFAULT_SETTINGS = {
     keywordSummaryModelId: "",
     modelContextLimitTokens: DEFAULT_MODEL_CONTEXT_LIMIT_TOKENS,
     firstPacketTimeoutSeconds: 20,
-    supportsImageInput: false,
-    supportsToolImageInput: false,
+    supportsImageInput: true,
+    supportsToolImageInput: true,
     reasoningEffort: "default",
     omitThinkingFromRequests: false,
     activeImageModelId: "",
@@ -300,12 +302,8 @@ function SettingsDialogBody() {
       setApiKey("");
       setModel("");
       setFirstPacketTimeoutSeconds(Math.max(1, Number(nextLlmConfig.firstPacketTimeoutSeconds) || DEFAULT_SETTINGS.llmConfig.firstPacketTimeoutSeconds));
-      setSupportsImageInput(nextLlmConfig.supportsImageInput === true);
-      setSupportsToolImageInput(nextLlmConfig.supportsImageInput === true && (
-        Object.prototype.hasOwnProperty.call(nextLlmConfig, "supportsToolImageInput")
-          ? nextLlmConfig.supportsToolImageInput === true
-          : nextLlmConfig.supportsImageInput === true
-      ));
+      setSupportsImageInput(resolveSupportsImageInput(nextLlmConfig));
+      setSupportsToolImageInput(resolveSupportsToolImageInput(nextLlmConfig));
       setReasoningEffort(normalizeReasoningEffort(nextLlmConfig.reasoningEffort));
       setOmitThinkingFromRequests(nextLlmConfig.omitThinkingFromRequests === true);
       setImageBaseUrl("");

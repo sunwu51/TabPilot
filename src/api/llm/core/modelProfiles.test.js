@@ -7,6 +7,8 @@ import {
   resolveActiveImageConfig,
   resolveActiveLlmConfig,
   resolveKeywordSummaryLlmConfig,
+  resolveSupportsImageInput,
+  resolveSupportsToolImageInput,
   syncActiveModelFields
 } from "./modelProfiles";
 import { isImageApiConfigured } from "../tools/builtins/imageApi";
@@ -146,5 +148,20 @@ describe("modelProfiles", () => {
 
     expect(normalizeImageModelProfiles(config).profiles).toEqual([]);
     expect(isImageApiConfigured(config)).toBe(false);
+  });
+});
+
+describe("image input defaults", () => {
+  it("turns image input on unless it was explicitly disabled", () => {
+    expect(resolveSupportsImageInput({})).toBe(true);
+    expect(resolveSupportsImageInput({ supportsImageInput: true })).toBe(true);
+    expect(resolveSupportsImageInput({ supportsImageInput: false })).toBe(false);
+  });
+
+  it("turns tool image input on by default but only alongside user image input", () => {
+    expect(resolveSupportsToolImageInput({})).toBe(true);
+    expect(resolveSupportsToolImageInput({ supportsToolImageInput: false })).toBe(false);
+    expect(resolveSupportsToolImageInput({ supportsImageInput: false, supportsToolImageInput: true })).toBe(false);
+    expect(resolveActiveLlmConfig({})).toMatchObject({ supportsImageInput: true, supportsToolImageInput: true });
   });
 });
