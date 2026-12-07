@@ -206,6 +206,20 @@ export async function createSession(id, title) {
   await chrome.storage.local.set({ sessions_index });
 }
 
+/*
+ * Session writes are read-modify-write on whole storage values (session_<id>, its image
+ * store and sessions_index). chrome.storage is async, so two overlapping writers (say a
+ * message autosave and a plan update) can each read the old value and the later write
+ * silently drops the other's change. Run them one after another within this page.
+ */
+let sessionWriteChain = Promise.resolve();
+
+function runSessionWrite(task) {
+  const run = sessionWriteChain.then(task, task);
+  sessionWriteChain = run.catch(() => undefined);
+  return run;
+}
+
 /**
  * Load messages for a specific session.
  * @param {string} id - session ID
@@ -238,7 +252,7 @@ export async function loadSessionImageStore(id) {
  * @param {Array<{ref?: string, dataUrl?: string}>} entries
  * @returns {Promise<string[]>} persisted refs (deduplicated, validated)
  */
-export async function persistSessionImageDataUrls(id, entries = []) {
+async function persistSessionImageDataUrlsUnlocked(id, entries = []) {
   const normalizedId = String(id || "").trim();
   const normalizedEntries = (Array.isArray(entries) ? entries : [])
     .map(entry => ({ ref: normalizeImageStoreKey(entry?.ref), dataUrl: String(entry?.dataUrl || "") }))
@@ -261,7 +275,7 @@ export async function persistSessionImageDataUrls(id, entries = []) {
   return refs;
 }
 
-export async function recordSessionImageUpload(id, ref, upload = {}) {
+async function recordSessionImageUploadUnlocked(id, ref, upload = {}) {
   const normalizedRef = normalizeImageStoreKey(ref);
   const uploadedUrl = String(upload?.url || "").trim();
   const uploadedPath = String(upload?.path || "").trim();
@@ -329,7 +343,7 @@ export async function loadSessionQueuedMessages(id) {
   return normalizeQueuedMessages(result[key]?.queuedMessages);
 }
 
-export async function saveSessionQueuedMessages(id, queuedMessages = []) {
+async function saveSessionQueuedMessagesUnlocked(id, queuedMessages = []) {
   const key = `session_${id}`;
   const imageStoreKey = getSessionImageStoreKey(id);
   const result = await chrome.storage.local.get({ [key]: { messages: [] }, [imageStoreKey]: {} });
@@ -400,7 +414,7 @@ function normalizeStoredContextSummaryText(value) {
  * @param {string} [title] - updated title (auto-generated from first user message)
  * @param {{nextImageRefIndex?: number, contextUsage?: object | null}} [options]
  */
-export async function saveSession(id, messages, title, options = {}) {
+async function saveSessionUnlocked(id, messages, title, options = {}) {
   const key = `session_${id}`;
   const imageStoreKey = getSessionImageStoreKey(id);
   const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
@@ -875,7 +889,7 @@ export async function resetSessionTitle(id, title = "新会话") {
  * @param {string} id - session ID
  * @param {{systemPrompt?: string, plans?: Array, contextSummary?: object | null, queuedMessages?: Array, activeToolNames?: Array}} meta - partial session metadata
  */
-export async function saveSessionMeta(id, meta = {}) {
+async function saveSessionMetaUnlocked(id, meta = {}) {
   const key = `session_${id}`;
   const result = await chrome.storage.local.get({ [key]: { messages: [] } });
   await chrome.storage.local.set({
@@ -1012,4 +1026,24 @@ function extractUserTitleText(message) {
   return String(textBlock.text || "")
     .split(/\n{2,}Attached image ref:/)[0]
     .trim();
+}
+
+export function persistSessionImageDataUrls(...args) {
+  return runSessionWrite(() => persistSessionImageDataUrlsUnlocked(...args));
+}
+
+export function recordSessionImageUpload(...args) {
+  return runSessionWrite(() => recordSessionImageUploadUnlocked(...args));
+}
+
+export function saveSessionQueuedMessages(...args) {
+  return runSessionWrite(() => saveSessionQueuedMessagesUnlocked(...args));
+}
+
+export function saveSession(...args) {
+  return runSessionWrite(() => saveSessionUnlocked(...args));
+}
+
+export function saveSessionMeta(...args) {
+  return runSessionWrite(() => saveSessionMetaUnlocked(...args));
 }
