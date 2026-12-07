@@ -142,7 +142,7 @@ describe("llm tool definitions", () => {
     });
     const names = tools.map(tool => tool.name);
 
-    expect(names).toEqual(["exec", "wait", "plan_create_for_session", "plan_update_for_session", "request_user_input", "create_subagent"]);
+    expect(names).toEqual(["exec", "wait", "plan_create_for_session", "plan_update_for_session", "request_user_input", "memory_search", "memory_save", "memory_update", "memory_delete", "create_subagent"]);
     const execDescription = tools.find(tool => tool.name === "exec")?.description;
     expect(execDescription).toContain("while (true)");
     expect(execDescription).toContain("for (;;)");
@@ -397,12 +397,12 @@ describe("llm tool definitions", () => {
     expect(getCodeRuntimeToolDefinitions().map(tool => tool.name)).not.toContain("create_subagent");
   });
 
-  it("limits the sub-agent to exec/wait in code mode when host-context tools are excluded", () => {
+  it("limits the sub-agent to exec/wait plus memory tools in code mode when host-context tools are excluded", () => {
     const names = namesFor(API_TYPES.OPENAI_RESPONSES, {
       useCodeMode: true,
       excludeToolNames: ["create_subagent", "plan_create_for_session", "plan_update_for_session", "request_user_input"]
     });
 
-    expect(names).toEqual(["exec", "wait"]);
+    expect(names).toEqual(["exec", "wait", "memory_search", "memory_save", "memory_update", "memory_delete"]);
   });
 });

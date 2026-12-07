@@ -1,14 +1,28 @@
 import { API_TYPES, normalizeApiType } from "../../../../api/llm";
 import { buildAnthropicApiMessages } from "./anthropicMessages";
 import { buildOpenAIApiMessages } from "./openaiMessages";
+import { formatMemoryContextText } from "../memory/autoMemory";
 
 export function buildApiMessages(apiType, messages, options = {}) {
   const normalizedApiType = normalizeApiType(apiType);
-  const requestMessages = appendUploadedImageUrlText(messages);
+  const requestMessages = appendUploadedImageUrlText(appendMemoryContextText(messages));
   if (normalizedApiType === API_TYPES.ANTHROPIC) {
     return buildAnthropicApiMessages(requestMessages, options);
   }
   return buildOpenAIApiMessages(requestMessages, { ...options, apiType: normalizedApiType });
+}
+
+/**
+ * Append host-recalled memories / memory hints stored on user messages as an extra
+ * text block. Kept on the stored message so earlier turns stay byte-stable for caching.
+ */
+export function appendMemoryContextText(messages = []) {
+  if (!Array.isArray(messages)) return messages;
+  return messages.map(message => {
+    if (message?.role !== "user" || !message.memoryContext) return message;
+    const text = formatMemoryContextText(message.memoryContext);
+    return text ? appendTextToUserMessage(message, text) : message;
+  });
 }
 
 export function appendUploadedImageUrlText(messages = []) {
