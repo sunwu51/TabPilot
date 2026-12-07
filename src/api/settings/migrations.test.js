@@ -55,8 +55,9 @@ describe("settings migrations", () => {
         ],
         modelContextLimitTokens: 200000,
         firstPacketTimeoutSeconds: 20,
-        supportsImageInput: false,
-        supportsToolImageInput: false,
+        // Unset flags default to on.
+        supportsImageInput: true,
+        supportsToolImageInput: true,
         reasoningEffort: "default",
         omitThinkingFromRequests: false,
         activeImageModelId: expect.stringMatching(/^img_image_test_[a-f0-9]{6}$/),

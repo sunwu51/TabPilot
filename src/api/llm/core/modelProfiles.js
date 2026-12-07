@@ -16,6 +16,18 @@ export const DEFAULT_IMAGE_API_PROTOCOL = "generate";
 export const IMAGE_CHAT_COMPLETIONS_PROTOCOL = "chat_completions";
 export const IMAGE_OPENAI_BUILTIN_PROTOCOL = "openai_builtin_image_gen";
 
+/**
+ * Image input is on unless the user turned it off: a missing flag counts as true, only an
+ * explicit false disables it. Tool image input additionally needs user image input.
+ */
+export function resolveSupportsImageInput(llmConfig = {}) {
+  return llmConfig?.supportsImageInput !== false;
+}
+
+export function resolveSupportsToolImageInput(llmConfig = {}) {
+  return resolveSupportsImageInput(llmConfig) && llmConfig?.supportsToolImageInput !== false;
+}
+
 export function createModelProfileId(prefix = "model") {
   return `${prefix}_${generateHex()}`;
 }
@@ -94,8 +106,8 @@ export function resolveActiveLlmConfig(llmConfig = {}) {
     requiresApiKey: activeProfile?.requiresApiKey !== false,
     modelContextLimitTokens: normalizeModelContextLimitTokens(llmConfig.modelContextLimitTokens),
     firstPacketTimeoutSeconds: Math.max(1, Number(llmConfig.firstPacketTimeoutSeconds) || 20),
-    supportsImageInput: llmConfig.supportsImageInput === true,
-    supportsToolImageInput: llmConfig.supportsImageInput === true && llmConfig.supportsToolImageInput === true,
+    supportsImageInput: resolveSupportsImageInput(llmConfig),
+    supportsToolImageInput: resolveSupportsToolImageInput(llmConfig),
     reasoningEffort: llmConfig.reasoningEffort || "default",
     omitThinkingFromRequests: llmConfig.omitThinkingFromRequests === true
   };
@@ -174,8 +186,8 @@ export function normalizeStoredModelConfig(llmConfig = {}) {
     llmModels: llmProfiles.profiles,
     modelContextLimitTokens: normalizeModelContextLimitTokens(llmConfig.modelContextLimitTokens),
     firstPacketTimeoutSeconds: Math.max(1, Number(llmConfig.firstPacketTimeoutSeconds) || 20),
-    supportsImageInput: llmConfig.supportsImageInput === true,
-    supportsToolImageInput: llmConfig.supportsImageInput === true && llmConfig.supportsToolImageInput === true,
+    supportsImageInput: resolveSupportsImageInput(llmConfig),
+    supportsToolImageInput: resolveSupportsToolImageInput(llmConfig),
     reasoningEffort: llmConfig.reasoningEffort || "default",
     omitThinkingFromRequests: llmConfig.omitThinkingFromRequests === true,
     keywordSummaryUseCustomModel: llmConfig.keywordSummaryUseCustomModel === true,

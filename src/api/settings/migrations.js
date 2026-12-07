@@ -10,7 +10,9 @@ import {
   normalizeImageProfileProtocol,
   normalizeLlmModelProfiles,
   normalizeStoredModelConfig,
-  createImageModelProfileId
+  createImageModelProfileId,
+  resolveSupportsImageInput,
+  resolveSupportsToolImageInput
 } from "../llm/core/modelProfiles";
 import { normalizeStoredReasoningEffort as normalizeReasoningEffort } from "../llm/core/reasoning";
 
@@ -92,8 +94,8 @@ export function migrateModelProfilesV2(llmConfig = {}) {
     llmModels: llmProfiles.profiles,
     modelContextLimitTokens: normalizeModelContextLimitTokens(source.modelContextLimitTokens || DEFAULT_MODEL_CONTEXT_LIMIT_TOKENS),
     firstPacketTimeoutSeconds: Math.max(1, Number(source.firstPacketTimeoutSeconds) || 20),
-    supportsImageInput: source.supportsImageInput === true,
-    supportsToolImageInput: source.supportsImageInput === true && source.supportsToolImageInput === true,
+    supportsImageInput: resolveSupportsImageInput(source),
+    supportsToolImageInput: resolveSupportsToolImageInput(source),
     reasoningEffort: normalizeReasoningEffort(source.reasoningEffort),
     omitThinkingFromRequests: source.omitThinkingFromRequests === true,
     keywordSummaryUseCustomModel: source.keywordSummaryUseCustomModel === true,
