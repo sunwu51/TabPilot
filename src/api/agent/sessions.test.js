@@ -59,6 +59,36 @@ describe("sessions storage", () => {
     });
   });
 
+  it("lists sessions by last conversation activity, falling back to updatedAt", async () => {
+    resetChromeMock({
+      sessions_index: [
+        { id: "recent-start", title: "A", updatedAt: 50, startedAt: 40, lastActiveAt: 45 },
+        { id: "recent-chat", title: "B", updatedAt: 60, startedAt: 10, lastActiveAt: 90 },
+        { id: "legacy", title: "C", updatedAt: 70, startedAt: 5 },
+      ]
+    });
+
+    expect((await listSessions()).map(session => session.id)).toEqual(["recent-chat", "legacy", "recent-start"]);
+  });
+
+  it("only moves lastActiveAt when the saved messages change", async () => {
+    resetChromeMock({
+      sessions_index: [{ id: "a", title: "A", updatedAt: 1, startedAt: 0, manualTitle: false }]
+    });
+    const nowSpy = vi.spyOn(Date, "now").mockReturnValue(100);
+    const messages = [{ role: "user", content: "hello" }];
+    await saveSession("a", messages, "A");
+    expect((await listSessions())[0]).toMatchObject({ lastActiveAt: 100 });
+
+    nowSpy.mockReturnValue(200);
+    await saveSession("a", messages, "A");
+    expect((await listSessions())[0]).toMatchObject({ lastActiveAt: 100, updatedAt: 200 });
+
+    nowSpy.mockReturnValue(300);
+    await saveSession("a", [...messages, { role: "assistant", content: "hi" }], "A");
+    expect((await listSessions())[0]).toMatchObject({ lastActiveAt: 300 });
+  });
+
   it("loads missing session data with safe defaults", async () => {
     expect(await loadSession("missing")).toEqual([]);
     expect(await loadSessionMeta("missing")).toEqual({ systemPrompt: "", plans: [], nextImageRefIndex: 1, contextSummary: null, queuedMessages: [], activeToolNames: [] });

@@ -18,13 +18,30 @@ export function generateSessionId() {
 }
 
 /**
- * Get the sessions index list, sorted by startedAt descending (most recent first).
- * Falls back to updatedAt for legacy sessions without startedAt.
- * @returns {Promise<Array<{id: string, title: string, createdAt: number, updatedAt: number, startedAt: number}>>}
+ * Time of the last conversation activity (a message added, edited, or removed).
+ * `updatedAt` also moves on metadata-only writes (keywords, plans, titles), so it is
+ * only a fallback for sessions saved before `lastActiveAt` existed.
+ * @param {{lastActiveAt?: number, updatedAt?: number, startedAt?: number}} entry
+ */
+export function getSessionActivityTime(entry) {
+  return Number(entry?.lastActiveAt) || Number(entry?.updatedAt) || Number(entry?.startedAt) || 0;
+}
+
+/**
+ * Get the sessions index list, most recently active first.
+ * @returns {Promise<Array<{id: string, title: string, updatedAt: number, startedAt: number, lastActiveAt?: number}>>}
  */
 export async function listSessions() {
   const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
-  return sessions_index.sort((a, b) => (b.startedAt || b.updatedAt) - (a.startedAt || a.updatedAt));
+  return sessions_index.sort((a, b) => getSessionActivityTime(b) - getSessionActivityTime(a));
+}
+
+function didMessagesChange(previousMessages, nextMessages) {
+  const previous = Array.isArray(previousMessages) ? previousMessages : [];
+  const next = Array.isArray(nextMessages) ? nextMessages : [];
+  if (previous.length !== next.length) return true;
+  if (next.length === 0) return false;
+  return JSON.stringify(previous[previous.length - 1]) !== JSON.stringify(next[next.length - 1]);
 }
 
 /**
@@ -403,6 +420,7 @@ export async function saveSession(id, messages, title, options = {}) {
     imageStore,
     fallback: options.nextImageRefIndex ?? result[key]?.nextImageRefIndex
   });
+  const messagesChanged = didMessagesChange(result[key]?.messages, compactMessages);
   await chrome.storage.local.set({
     [key]: {
       ...result[key],
@@ -414,6 +432,7 @@ export async function saveSession(id, messages, title, options = {}) {
 
   if (title && !entry.manualTitle) entry.title = title;
   if (!entry.startedAt && messages && messages.length > 0) entry.startedAt = Date.now();
+  if (messagesChanged) entry.lastActiveAt = Date.now();
   if (Object.prototype.hasOwnProperty.call(options, "contextUsage")) {
     const nextContextUsage = normalizeSessionIndexContextUsage(options.contextUsage);
     if (nextContextUsage) {
