@@ -86,16 +86,16 @@
   overflow: visible;
 }
 
-/* Soft accent fills for the toolbar icons; outlines stay in the text color. */
-.chat-toolbar-svg .tb-fill-blue { fill: var(--c-primary); }
-.chat-toolbar-svg .tb-fill-yellow { fill: var(--c-warning); }
-.chat-toolbar-svg .tb-fill-red { fill: #ffa3a3; }
-.chat-toolbar-svg .tb-fill-green { fill: var(--c-success); }
-.chat-toolbar-svg .tb-fill-purple { fill: #c9b6ff; }
-.chat-toolbar-svg .tb-fill-orange { fill: #ffc58f; }
-.chat-toolbar-svg .tb-fill-surface { fill: var(--c-surface); }
+/* Soft accent fills for the panel's SVG icons (AgentIcons.jsx); outlines stay in the text color. */
+.agent-icon .tb-fill-blue { fill: var(--c-primary); }
+.agent-icon .tb-fill-yellow { fill: var(--c-warning); }
+.agent-icon .tb-fill-red { fill: #ffa3a3; }
+.agent-icon .tb-fill-green { fill: var(--c-success); }
+.agent-icon .tb-fill-purple { fill: #c9b6ff; }
+.agent-icon .tb-fill-orange { fill: #ffc58f; }
+.agent-icon .tb-fill-surface { fill: var(--c-surface); }
 
-.chat-toolbar-btn:disabled .chat-toolbar-svg [class^="tb-fill-"]:not(.tb-fill-surface) {
+button:disabled .agent-icon [class^="tb-fill-"]:not(.tb-fill-surface) {
   fill: var(--c-muted);
 }
 
@@ -257,6 +257,9 @@
 
 .chat-session-title-edit {
   flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 18px;
   height: 18px;
   padding: 0;

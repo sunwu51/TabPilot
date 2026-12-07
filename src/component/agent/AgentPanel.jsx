@@ -17,6 +17,8 @@ import {
   normalizeModelContextLimitTokens,
   normalizeStoredModelConfig,
   resolveActiveLlmConfig,
+  resolveSupportsImageInput,
+  resolveSupportsToolImageInput,
   syncActiveModelFields,
   streamChat,
   executeTool,
@@ -142,7 +144,7 @@ import {
 } from "./panel/input/slashCommand";
 import { buildMemoryContext } from "./panel/memory/autoMemory";
 import { formatRelativeTime } from "./panel/utils/relativeTime";
-import { ClearIcon, ExportIcon, HistoryIcon, NewChatIcon, ScheduleIcon, SystemIcon } from "./panel/components/ToolbarIcons";
+import { AttachIcon, ClearIcon, ExportIcon, HistoryIcon, ImageFileIcon, NewChatIcon, PencilIcon, ScheduleIcon, SystemIcon, TextFileIcon } from "./panel/components/AgentIcons";
 import ModelQuickSettings from "./panel/components/ModelQuickSettings";
 import {
   getActiveTabMentionState,
@@ -278,6 +280,9 @@ export function patchUploadedImageMeta(value, upload) {
   return next;
 }
 
+const STEER_SKIPPED_TOOL_ERROR = "Not run: the user sent a new message before this tool started. Read the user's latest message and continue from there.";
+const STEER_PROMPT_DECLINED_NOTE = "The user skipped this and sent a new message instead.";
+
 export async function runToolExecutionBatches(toolCalls, executeToolCall, applyToolResult, { isCurrent = () => true } = {}) {
   const toolResults = [];
   for (const batch of buildToolExecutionBatches(toolCalls)) {
@@ -299,14 +304,6 @@ export async function runToolExecutionBatches(toolCalls, executeToolCall, applyT
   return toolResults;
 }
 
-function resolveSupportsToolImageInput(llmConfig = {}) {
-  if (llmConfig?.supportsImageInput !== true) return false;
-  if (Object.prototype.hasOwnProperty.call(llmConfig, "supportsToolImageInput")) {
-    return llmConfig.supportsToolImageInput === true;
-  }
-  return true;
-}
-
 function buildLlmConfigInfo(llmConfig = {}) {
   const syncedConfig = syncActiveModelFields(llmConfig);
   const llmProfiles = normalizeLlmModelProfiles(syncedConfig);
@@ -315,7 +312,7 @@ function buildLlmConfigInfo(llmConfig = {}) {
     apiType: normalizeApiType(syncedConfig.apiType || getDefaultApiType()),
     model: syncedConfig.model || "",
     modelContextLimitTokens: normalizeModelContextLimitTokens(syncedConfig.modelContextLimitTokens),
-    supportsImageInput: syncedConfig.supportsImageInput === true,
+    supportsImageInput: resolveSupportsImageInput(syncedConfig),
     supportsToolImageInput: resolveSupportsToolImageInput(syncedConfig),
     reasoningEffort: normalizeReasoningEffort(syncedConfig.reasoningEffort),
     omitThinkingFromRequests: syncedConfig.omitThinkingFromRequests === true,
@@ -532,8 +529,8 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     apiType: getDefaultApiType(),
     model: "",
     modelContextLimitTokens: DEFAULT_MODEL_CONTEXT_LIMIT_TOKENS,
-    supportsImageInput: false,
-    supportsToolImageInput: false,
+    supportsImageInput: true,
+    supportsToolImageInput: true,
     reasoningEffort: "default",
     omitThinkingFromRequests: false,
     imageApiProtocol: IMAGE_API_PROTOCOLS.GENERATE,
@@ -610,6 +607,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   const shouldFocusInputWhenReadyRef = useRef(false);
   const [pendingAttachments, setPendingAttachments] = useState([]);
   const [queuedMessages, setQueuedMessages] = useState([]);
+  // Sessions whose queued message should cut in: no new tool calls, send it once running tools finish.
+  const sessionSteerRef = useRef(new Set());
+  const [steerPending, setSteerPending] = useState(false);
   const [imageEditRequest, setImageEditRequest] = useState(null);
   const [showAttachMenu, setShowAttachMenu] = useState(false);
   // eslint-disable-next-line no-unused-vars
@@ -989,7 +989,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
         const nextValue = change.newValue || {};
         const nextQueuedMessages = Array.isArray(nextValue.queuedMessages) ? nextValue.queuedMessages : [];
         setSessionQueuedMessages(changedSessionId, nextQueuedMessages);
-        if (getSessionRuntime(changedSessionId).loading) continue;
+        // A run waiting on the user (plan approval, input request) is still live; its
+        // in-memory state is newer than any storage echo, so treat it like loading.
+        if (isSessionLive(changedSessionId)) continue;
         if (activeSessionIdRef.current === changedSessionId) {
           setSessionMessages(changedSessionId, Array.isArray(nextValue.messages) ? nextValue.messages : []);
           setContextSummary(normalizeContextSummary(nextValue.contextSummary));
@@ -1359,6 +1361,11 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     return next;
   }
 
+  function isSessionLive(targetSessionId) {
+    const runtime = getSessionRuntime(targetSessionId);
+    return !!runtime.loading || !!runtime.pendingApproval;
+  }
+
   function isCurrentRun(targetSessionId, runId) {
     return getSessionRuntime(targetSessionId).runId === runId;
   }
@@ -1377,11 +1384,27 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       sessionQueuedMessagesRef.current.set(targetSessionId, nextItems);
     } else {
       sessionQueuedMessagesRef.current.delete(targetSessionId);
+      setSessionSteer(targetSessionId, false);
     }
     if (activeSessionIdRef.current === targetSessionId) {
       setQueuedMessages(nextItems);
     }
     return nextItems;
+  }
+
+  function isSessionSteering(targetSessionId) {
+    return sessionSteerRef.current.has(targetSessionId);
+  }
+
+  function setSessionSteer(targetSessionId, on) {
+    if (on) {
+      sessionSteerRef.current.add(targetSessionId);
+    } else {
+      sessionSteerRef.current.delete(targetSessionId);
+    }
+    if (activeSessionIdRef.current === targetSessionId) {
+      setSteerPending(!!on);
+    }
   }
 
   function getCurrentComposerDraft() {
@@ -2031,13 +2054,18 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     setStreamingToolArgs(sessionStreamingToolArgsRef.current.get(id) ?? null);
     setStreamingWebSearches(sessionStreamingWebSearchesRef.current.get(id) ?? null);
     perf.mark("before-load");
-    const [msgs, meta] = await Promise.all([
+    const [storedMsgs, meta] = await Promise.all([
       loadSession(id),
       loadSessionMeta(id)
     ]);
+    // A session still running (or waiting on the user) in this panel keeps its newest
+    // messages and plans in memory; storage can lag behind or miss pending placeholders.
+    const live = isSessionLive(id);
+    const msgs = live && sessionMessagesRef.current.has(id) ? getSessionMessages(id) : storedMsgs;
+    const plans = live && sessionPlansRef.current.has(id) ? getSessionPlans(id) : normalizeSessionPlans(meta.plans);
     perf.mark("after-load");
     perf.attachMessageStats(msgs);
-    const shouldMigrateInlineImages = hasInlineBase64SessionImages(msgs);
+    const shouldMigrateInlineImages = !live && hasInlineBase64SessionImages(msgs);
     setSessionNextImageRefIndex(id, meta.nextImageRefIndex);
     if (previousSessionId && previousSessionId !== id && !shouldHoldSessionLock(previousSessionId)) {
       void releaseSessionLock(previousSessionId, currentWindowIdRef.current);
@@ -2050,10 +2078,11 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     setStreamingToolArgs(sessionStreamingToolArgsRef.current.get(id) ?? null);
     setStreamingWebSearches(sessionStreamingWebSearchesRef.current.get(id) ?? null);
     setSessionQueuedMessages(id, meta.queuedMessages);
+    setSteerPending(isSessionSteering(id));
     perf.mark("before-setSessionMessages");
     setSessionMessages(id, msgs);
     perf.mark("after-setSessionMessages");
-    sessionPlansRef.current.set(id, normalizeSessionPlans(meta.plans));
+    sessionPlansRef.current.set(id, plans);
     sessionActiveToolNamesRef.current.set(id, meta.activeToolNames || []);
     const normalizedContextSummary = normalizeContextSummary(meta.contextSummary);
     if (normalizedContextSummary) {
@@ -2065,7 +2094,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     setSessionId(id);
     setSessionTitle(sessions.find(s => s.id === id)?.title || extractTitle(msgs) || "会话");
     setSessionSystemPrompt(meta.systemPrompt || "");
-    applyLatestPlanFromPlans(meta.plans);
+    applyLatestPlanFromPlans(plans);
     shouldAutoFollowBottomRef.current = true;
     setShowJumpToBottom(false);
     const runtime = getSessionRuntime(id);
@@ -2113,17 +2142,8 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     if (runtime.abort) {
       runtime.abort();
     }
-    cancelSessionApprovals(approvalQueuesRef.current, targetSessionId);
-    const planResolver = planApprovalResolverRef.current.get(targetSessionId);
-    if (planResolver) {
-      planApprovalResolverRef.current.delete(targetSessionId);
-      planResolver({ approved: false, feedback: "" });
-    }
-    const userInputResolver = userInputResolverRef.current.get(targetSessionId);
-    if (userInputResolver) {
-      userInputResolverRef.current.delete(targetSessionId);
-      userInputResolver({ answered: false, cancelled: true, answers: {} });
-    }
+    setSessionSteer(targetSessionId, false);
+    cancelPendingUserPrompts(targetSessionId);
     setSessionRuntime(targetSessionId, {
       loading: false,
       abort: null,
@@ -2139,6 +2159,23 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       setSessionMessages(targetSessionId, finalizedMessages);
       void autoSave(targetSessionId, finalizedMessages);
     }
+  }
+
+  /** Settle any approval, plan review or input request the run is waiting on, as declined. */
+  function cancelPendingUserPrompts(targetSessionId, reason = "") {
+    const cancelledApprovals = cancelSessionApprovals(approvalQueuesRef.current, targetSessionId) > 0;
+    const planResolver = planApprovalResolverRef.current.get(targetSessionId);
+    if (planResolver) {
+      planApprovalResolverRef.current.delete(targetSessionId);
+      // No feedback: feedback makes the tool result ask the model for a revised plan.
+      planResolver({ approved: false, feedback: "" });
+    }
+    const userInputResolver = userInputResolverRef.current.get(targetSessionId);
+    if (userInputResolver) {
+      userInputResolverRef.current.delete(targetSessionId);
+      userInputResolver({ answered: false, cancelled: true, answers: {}, ...(reason ? { note: reason } : {}) });
+    }
+    return cancelledApprovals || !!planResolver || !!userInputResolver;
   }
 
   function isSessionAwaitingApproval(targetSessionId) {
@@ -2711,8 +2748,8 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
         llmModels: [],
         modelContextLimitTokens: DEFAULT_MODEL_CONTEXT_LIMIT_TOKENS,
         firstPacketTimeoutSeconds: 20,
-        supportsImageInput: false,
-        supportsToolImageInput: false,
+        supportsImageInput: true,
+        supportsToolImageInput: true,
         reasoningEffort: "default",
         omitThinkingFromRequests: false,
         activeImageModelId: "",
@@ -2728,7 +2765,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       ...syncedConfig,
       apiType: normalizeApiType(syncedConfig?.apiType || getDefaultApiType()),
       modelContextLimitTokens: normalizeModelContextLimitTokens(syncedConfig?.modelContextLimitTokens),
-      supportsImageInput: syncedConfig?.supportsImageInput === true,
+      supportsImageInput: resolveSupportsImageInput(syncedConfig),
       supportsToolImageInput: resolveSupportsToolImageInput(syncedConfig),
       reasoningEffort: normalizeReasoningEffort(syncedConfig?.reasoningEffort),
       omitThinkingFromRequests: syncedConfig?.omitThinkingFromRequests === true,
@@ -3528,6 +3565,16 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
           const executeOneToolCall = async (tc) => {
             if (!isCurrentRun(targetSessionId, runId)) return;
+            if (isSessionSteering(targetSessionId)) {
+              return {
+                id: tc.id,
+                responseCallId: tc.responseCallId,
+                name: tc.name,
+                args: tc.args,
+                result: { error: STEER_SKIPPED_TOOL_ERROR, skipped: true, cancelled: true },
+                durationMs: 0
+              };
+            }
             let result;
             const t0 = Date.now();
             const resolvedArgs = tc.args;
@@ -3777,6 +3824,13 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
           // Setting both causes React 18 batching to skip this one,
           // and onText's prev may reference the wrong array.
           if (!isCurrentRun(targetSessionId, runId)) return;
+          if (isSessionSteering(targetSessionId) && getSessionQueuedMessages(targetSessionId).length > 0) {
+            // Steering: end this turn with the finished tool results; completeSessionRun then
+            // sends the queued message, so the model reads the results followed by it.
+            await completeSessionRun(targetSessionId, stampLastUserDuration(continuedMessages));
+            completion?.resolve();
+            return;
+          }
           await runConversation(config, targetSessionId, continuedMessages, runId, completion);
         } catch (err) {
           if (!isCurrentRun(targetSessionId, runId)) return;
@@ -4648,6 +4702,23 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     return !!getSessionRuntime(targetSessionId).loading;
   }
 
+  async function steerQueuedMessage() {
+    const currentSessionId = activeSessionIdRef.current;
+    if (!currentSessionId || getSessionQueuedMessages(currentSessionId).length === 0) return;
+    if (!isSessionLive(currentSessionId)) {
+      await drainNextQueuedMessage(currentSessionId);
+      return;
+    }
+    setSessionSteer(currentSessionId, true);
+    // A run parked on an approval or question never reaches a tool boundary; decline it
+    // so the run can wrap up and hand over to the queued message.
+    if (getSessionRuntime(currentSessionId).pendingApproval) {
+      cancelPendingUserPrompts(currentSessionId, STEER_PROMPT_DECLINED_NOTE);
+      setSessionRuntime(currentSessionId, { pendingApproval: null, loading: true });
+    }
+    toast(tr("正在运行的工具结束后发送", "Sending once the running tools finish"), { duration: 1500 });
+  }
+
   function isSessionQueued(targetSessionId) {
     return getSessionQueuedMessages(targetSessionId).length > 0;
   }
@@ -4786,7 +4857,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                     aria-label="编辑会话标题"
                     title="编辑标题"
                   >
-                    ✎
+                    <PencilIcon />
                   </button>
                 </>
               )}
@@ -4886,7 +4957,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                   aria-label="编辑会话标题"
                   title="编辑标题"
                 >
-                  ✎
+                  <PencilIcon />
                 </button>
               </>
             )}
@@ -5167,6 +5238,15 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 <span className="chat-queued-label">队列</span>
                 <span className="chat-queued-text" title={queuedMessageSummary}>{queuedMessageSummary}</span>
                 <button type="button" className="chat-queued-edit" onClick={recallQueuedMessageToComposer}>取回</button>
+                <button
+                  type="button"
+                  className={`chat-queued-edit chat-queued-steer${steerPending ? " is-active" : ""}`}
+                  onClick={steerQueuedMessage}
+                  disabled={steerPending}
+                  title={tr("不再发起新的工具调用，等正在运行的工具结束后立即发送这条消息", "Start no new tool calls; send this message as soon as the running tools finish")}
+                >
+                  {steerPending ? "引导中…" : "引导"}
+                </button>
               </div>
             )}
             <div
@@ -5237,13 +5317,13 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               </div>
               <div className="chat-input-actions-right">
                 <div className="chat-attach-wrapper" ref={attachWrapperRef}>
-                  <Button variant="neutral" className="!text-xs chat-attach-btn" onPress={toggleAttachMenu} isDisabled={!!pendingApproval} aria-label={tr("添加附件", "Attach")}>📎</Button>
+                  <Button variant="neutral" className="!text-xs chat-attach-btn" onPress={toggleAttachMenu} isDisabled={!!pendingApproval} aria-label={tr("添加附件", "Attach")}><AttachIcon /></Button>
                   {showAttachMenu && (
                     <div className="chat-attach-menu">
                       {llmConfigInfo.supportsImageInput && (
-                        <button onClick={() => { imageInputRef.current?.click(); setShowAttachMenu(false); }}>🖼️ {t("imageAttachment")}</button>
+                        <button onClick={() => { imageInputRef.current?.click(); setShowAttachMenu(false); }}><ImageFileIcon />{t("imageAttachment")}</button>
                       )}
-                      <button onClick={() => { textInputRef.current?.click(); setShowAttachMenu(false); }}>📄 {t("textFileAttachment")}</button>
+                      <button onClick={() => { textInputRef.current?.click(); setShowAttachMenu(false); }}><TextFileIcon />{t("textFileAttachment")}</button>
                     </div>
                   )}
                 </div>

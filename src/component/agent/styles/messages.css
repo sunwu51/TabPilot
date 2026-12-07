@@ -608,3 +608,12 @@
 .chat-citation-link:hover {
   text-decoration: underline;
 }
+
+/* Camel-style hard offset shadow, tinted to each bubble so it stays quiet. */
+.chat-bubble-user {
+  box-shadow: 2px 2px 0 0 #93c5fd;
+}
+
+.chat-bubble-assistant {
+  box-shadow: 2px 2px 0 0 #d1d5db;
+}

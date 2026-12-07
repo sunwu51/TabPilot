@@ -410,6 +410,21 @@
   background: var(--c-muted);
 }
 
+.chat-queued-steer {
+  background: var(--c-primary-tint);
+}
+
+.chat-queued-steer:hover:not(:disabled) {
+  background: var(--c-primary);
+}
+
+.chat-queued-steer.is-active,
+.chat-queued-steer:disabled {
+  background: var(--c-primary);
+  color: var(--c-on-soft);
+  cursor: default;
+}
+
 .chat-input-command-menu {
   max-height: min(280px, 36vh);
   overflow-y: auto;
@@ -618,7 +633,9 @@
 }
 
 .chat-attach-menu button {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 6px;
   width: 100%;
   padding: 6px 10px;
   border: none;
@@ -633,4 +650,10 @@
 
 .chat-attach-menu button:hover {
   background: var(--c-surface);
+}
+
+.agent-icon {
+  display: block;
+  flex-shrink: 0;
+  overflow: visible;
 }
