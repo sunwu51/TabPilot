@@ -36,7 +36,6 @@ import { createHookLlmRuntime, loadAgentHooks, runAroundHooks } from "../../api/
 import {
   generateSessionId,
   listSessions,
-  getSessionActivityTime,
   createSession,
   loadSession,
   loadSessionImageStore,
@@ -62,8 +61,12 @@ import {
   updateSessionTitle,
   resetSessionTitle,
   loadDefaultNewSessionSystemPrompt,
-  saveDefaultNewSessionSystemPrompt
+  saveDefaultNewSessionSystemPrompt,
+  listSessionFolders,
+  normalizeSessionFolders,
+  SESSION_FOLDERS_KEY
 } from "../../api/agent/sessions";
+import HistoryDropdown from "./history/HistoryDropdown";
 import {
   EMPTY_AGENT_SKILLS,
   buildSkillsSystemPrompt,
@@ -143,7 +146,6 @@ import {
   buildRecallMemoryCommandPrompt
 } from "./panel/input/slashCommand";
 import { buildMemoryContext } from "./panel/memory/autoMemory";
-import { formatRelativeTime } from "./panel/utils/relativeTime";
 import { AttachIcon, ClearIcon, ExportIcon, HistoryIcon, ImageFileIcon, NewChatIcon, PencilIcon, ScheduleIcon, SystemIcon, TextFileIcon } from "./panel/components/AgentIcons";
 import ModelQuickSettings from "./panel/components/ModelQuickSettings";
 import {
@@ -518,6 +520,14 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     return () => clearInterval(timer);
   }, [showHistory]);
   const [sessions, setSessions] = useState([]);
+  const [sessionFolders, setSessionFolders] = useState([]);
+  useEffect(() => {
+    let disposed = false;
+    listSessionFolders()
+      .then(folders => { if (!disposed) setSessionFolders(folders); })
+      .catch(error => console.error("Failed to load history folders:", error));
+    return () => { disposed = true; };
+  }, []);
   const [mcpTools, setMcpTools] = useState([]);   // MCP tools from connected servers
   const [agentSkills, setAgentSkills] = useState(EMPTY_AGENT_SKILLS);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -972,6 +982,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       if (areaName === "local" && changes.llmConfig) {
         const nextConfig = changes.llmConfig.newValue || {};
         setLlmConfigInfo(buildLlmConfigInfo(nextConfig));
+      }
+      if (changes[SESSION_FOLDERS_KEY]) {
+        setSessionFolders(normalizeSessionFolders(changes[SESSION_FOLDERS_KEY].newValue));
       }
       if (changes.sessions_index) {
         const nextSessions = Array.isArray(changes.sessions_index.newValue)
@@ -2575,9 +2588,29 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     await openSession(id, { ...options, lockAlreadyClaimed: true });
   }
 
+  async function refreshHistoryLists() {
+    const [nextSessions, nextFolders] = await Promise.all([listSessions(), listSessionFolders()]);
+    setSessions(nextSessions);
+    setSessionFolders(nextFolders);
+  }
+
+  /** Delete several sessions (a folder's contents). The open one goes last, so the
+   * session picked to replace it is never one about to be deleted. */
+  async function handleDeleteSessions(ids) {
+    const currentId = activeSessionIdRef.current;
+    const ordered = [...ids.filter(id => id !== currentId), ...ids.filter(id => id === currentId)];
+    for (const id of ordered) {
+      try {
+        await handleDeleteSession(id);
+      } catch (error) {
+        console.error("Failed to delete session:", id, error);
+      }
+    }
+  }
+
   /** Delete a session from history */
   async function handleDeleteSession(id, e) {
-    e.stopPropagation();
+    e?.stopPropagation();
     if (deletingSessionIdsRef.current.has(id)) return;
     deletingSessionIdsRef.current.add(id);
     setDeletingSessionIds(prev => {
@@ -4870,69 +4903,23 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               <span className="chat-toolbar-caret">{showHistory ? "▲" : "▼"}</span>
             </button>
             {showHistory && (
-              <div className="chat-history-dropdown">
-                {sessions.length === 0 && (
-                  <div className="chat-history-empty">暂无历史会话</div>
-                )}
-                {sessions.map(s => {
-                  const isDeleting = deletingSessionIds.has(s.id);
-                  return (
-                    <div
-                      key={s.id}
-                      className={`chat-history-item ${s.id === sessionId ? "chat-history-active" : ""}`}
-                      onClick={() => {
-                        if (!isDeleting) switchSession(s.id);
-                      }}
-                    >
-                      <div className="chat-history-item-info">
-                        <div className="chat-history-item-head">
-                          <span className="chat-history-item-title">
-                            {s.title}
-                            {s.id !== sessionId && isSessionAwaitingApproval(s.id) && (
-                              <span className="chat-history-item-status chat-history-item-status-pending">● 待确认</span>
-                            )}
-                            {s.id !== sessionId && isSessionLoading(s.id) && (
-                              <span className="chat-history-item-status">● 生成中</span>
-                            )}
-                            {s.id !== sessionId && !isSessionLoading(s.id) && isSessionQueued(s.id) && (
-                              <span className="chat-history-item-status">● 排队中</span>
-                            )}
-                          </span>
-                          <span
-                            className="chat-history-item-updated"
-                            title={`${tr("最后更新：", "Last updated: ")}${new Date(getSessionActivityTime(s)).toLocaleString()}`}
-                          >
-                            {formatRelativeTime(getSessionActivityTime(s), historyClock)}
-                          </span>
-                        </div>
-                        {Array.isArray(s.keywords) && s.keywords.length > 0 && (
-                          <span className="chat-history-keywords">
-                            {s.keywords.slice(0, 3).map(keyword => (
-                              <span key={keyword} className="chat-history-keyword-badge" title={keyword}>{keyword}</span>
-                            ))}
-                          </span>
-                        )}
-                        <span className="chat-history-item-time">
-                          {tr("创建 ", "Created ")}{formatTime(s.startedAt || s.updatedAt)}
-                          {hasHistoryContextUsage(s.contextUsage) && (
-                            <>
-                              {" · "}
-                              {tr("上下文：", "Context: ")}{formatContextUsageK(s.contextUsage)}
-                            </>
-                          )}
-                        </span>
-                      </div>
-                      <button
-                        className={`chat-history-item-delete${isDeleting ? " chat-history-item-delete-loading" : ""}`}
-                        onClick={(e) => handleDeleteSession(s.id, e)}
-                        aria-label={`${isDeleting ? "正在删除会话" : "删除会话"} ${s.title || ""}`.trim()}
-                        title={isDeleting ? "删除中" : "删除"}
-                        disabled={isDeleting}
-                      >{isDeleting ? "删" : "✕"}</button>
-                    </div>
-                  );
-                })}
-              </div>
+              <HistoryDropdown
+                sessions={sessions}
+                folders={sessionFolders}
+                activeSessionId={sessionId}
+                deletingSessionIds={deletingSessionIds}
+                historyClock={historyClock}
+                isSessionAwaitingApproval={isSessionAwaitingApproval}
+                isSessionLoading={isSessionLoading}
+                isSessionQueued={isSessionQueued}
+                formatTime={formatTime}
+                hasContextUsage={hasHistoryContextUsage}
+                onSwitchSession={switchSession}
+                onDeleteSession={handleDeleteSession}
+                onDeleteSessions={handleDeleteSessions}
+                onFoldersChange={setSessionFolders}
+                onRefresh={refreshHistoryLists}
+              />
             )}
           </div>
         </div>

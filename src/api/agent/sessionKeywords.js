@@ -36,7 +36,7 @@ export async function refreshSessionKeywords(sessionId, messages) {
   const safeSessionId = String(sessionId || "").trim();
   if (!safeSessionId || !Array.isArray(messages)) return { updated: false, reason: "invalid_session" };
 
-  const { entry, index } = await getSessionIndexEntry(safeSessionId);
+  const { entry } = await getSessionIndexEntry(safeSessionId);
   if (!entry) return { updated: false, reason: "missing_session" };
 
   const rawExistingKeywords = Array.isArray(entry.keywords || entry.sessionKeywords) ? (entry.keywords || entry.sessionKeywords) : [];
@@ -58,7 +58,7 @@ export async function refreshSessionKeywords(sessionId, messages) {
   }
 
   if (existingKeywords.length > 0 && !existingHasOverlongKeyword && existingKeywords.length !== (entry.keywords || []).length) {
-    await updateSessionKeywordEntry(safeSessionId, index, entry, {
+    await updateSessionKeywordEntry(safeSessionId, {
       keywords: existingKeywords,
       keywordMessageIndex: existingMessageIndex,
       keywordUpdatedAt: entry.keywordUpdatedAt || Date.now()
@@ -88,27 +88,26 @@ export async function refreshSessionKeywords(sessionId, messages) {
       conversationText: stats.text
     });
   } catch (error) {
-    return recordKeywordFailure(safeSessionId, index, entry, lastMessageIndex, "request_failed", error);
+    return recordKeywordFailure(safeSessionId, lastMessageIndex, "request_failed", error);
   }
   if (keywords.error) {
-    return recordKeywordFailure(safeSessionId, index, entry, lastMessageIndex, keywords.error);
+    return recordKeywordFailure(safeSessionId, lastMessageIndex, keywords.error);
   }
   if (keywords.items.length === 0) {
-    return recordKeywordFailure(safeSessionId, index, entry, lastMessageIndex, "invalid_keyword_format");
+    return recordKeywordFailure(safeSessionId, lastMessageIndex, "invalid_keyword_format");
   }
 
-  const { keywordRetryAfter, keywordRetryMessageIndex, keywordLastError, ...entryWithoutRetry } = entry;
-  await updateSessionKeywordEntry(safeSessionId, index, entryWithoutRetry, {
+  await updateSessionKeywordEntry(safeSessionId, {
     keywords: keywords.items,
     keywordMessageIndex: lastMessageIndex,
     keywordUpdatedAt: Date.now()
-  });
+  }, ["keywordRetryAfter", "keywordRetryMessageIndex", "keywordLastError"]);
   return { updated: true, keywords: keywords.items, keywordMessageIndex: lastMessageIndex };
 }
 
-async function recordKeywordFailure(sessionId, index, entry, messageIndex, reason, error) {
+async function recordKeywordFailure(sessionId, messageIndex, reason, error) {
   const retryAfter = Date.now() + KEYWORD_FAILURE_RETRY_MS;
-  await updateSessionKeywordEntry(sessionId, index, entry, {
+  await updateSessionKeywordEntry(sessionId, {
     keywordRetryAfter: retryAfter,
     keywordRetryMessageIndex: messageIndex,
     keywordLastError: reason
@@ -117,14 +116,15 @@ async function recordKeywordFailure(sessionId, index, entry, messageIndex, reaso
   return { updated: false, reason, retryAfter };
 }
 
-async function updateSessionKeywordEntry(sessionId, index, entry, patch) {
-  const nextEntry = {
-    ...entry,
-    ...patch
-  };
-  const nextIndex = [...index];
-  const targetIndex = nextIndex.findIndex(s => s.id === sessionId);
+async function updateSessionKeywordEntry(sessionId, patch, removeKeys = []) {
+  // Re-read the index: keyword generation waits on an LLM call, and writing back the
+  // copy read before it would undo title, folder or save changes made in the meantime.
+  const { index } = await getSessionIndexEntry(sessionId);
+  const targetIndex = index.findIndex(s => s?.id === sessionId);
   if (targetIndex < 0) return false;
+  const nextEntry = { ...index[targetIndex], ...patch };
+  for (const key of removeKeys) delete nextEntry[key];
+  const nextIndex = [...index];
   nextIndex[targetIndex] = nextEntry;
   await chrome.storage.local.set({ sessions_index: nextIndex });
   return true;
