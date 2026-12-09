@@ -1047,3 +1047,146 @@ export function saveSession(...args) {
 export function saveSessionMeta(...args) {
   return runSessionWrite(() => saveSessionMetaUnlocked(...args));
 }
+
+/*
+ * History folders. The folder list lives under its own key; a session's folder is the
+ * `folderId` on its sessions_index entry (no folderId = ungrouped). Folders are one level.
+ * A folderId that points at a deleted folder reads as ungrouped.
+ */
+export const SESSION_FOLDERS_KEY = "agent_session_folders";
+export const SESSION_FOLDER_NAME_MAX_LENGTH = 40;
+
+function normalizeSessionFolder(folder) {
+  if (!folder || typeof folder !== "object") return null;
+  const id = String(folder.id || "").trim();
+  const name = String(folder.name || "").trim();
+  if (!id || !name) return null;
+  return {
+    id,
+    name,
+    collapsed: folder.collapsed === true,
+    createdAt: Number(folder.createdAt) || 0
+  };
+}
+
+export function normalizeSessionFolders(value) {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set();
+  const folders = [];
+  for (const item of value) {
+    const folder = normalizeSessionFolder(item);
+    if (!folder || seen.has(folder.id)) continue;
+    seen.add(folder.id);
+    folders.push(folder);
+  }
+  return folders;
+}
+
+/**
+ * @returns {Promise<Array<{id: string, name: string, collapsed: boolean, createdAt: number}>>}
+ */
+export async function listSessionFolders() {
+  const result = await chrome.storage.local.get({ [SESSION_FOLDERS_KEY]: [] });
+  return normalizeSessionFolders(result[SESSION_FOLDERS_KEY]);
+}
+
+function generateSessionFolderId() {
+  return `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+/**
+ * Validate a folder name against the existing folders.
+ * @returns {{name: string, error: "" | "empty" | "duplicate"}}
+ */
+export function validateSessionFolderName(name, folders, exceptId = "") {
+  const normalized = String(name || "").trim().slice(0, SESSION_FOLDER_NAME_MAX_LENGTH);
+  if (!normalized) return { name: "", error: "empty" };
+  const lower = normalized.toLocaleLowerCase();
+  const duplicate = (folders || []).some(folder => folder.id !== exceptId && folder.name.toLocaleLowerCase() === lower);
+  return duplicate ? { name: normalized, error: "duplicate" } : { name: normalized, error: "" };
+}
+
+async function createSessionFolderUnlocked(name) {
+  const folders = await listSessionFolders();
+  const validation = validateSessionFolderName(name, folders);
+  if (validation.error) return { folder: null, error: validation.error, folders };
+  const folder = { id: generateSessionFolderId(), name: validation.name, collapsed: false, createdAt: Date.now() };
+  const nextFolders = [...folders, folder];
+  await chrome.storage.local.set({ [SESSION_FOLDERS_KEY]: nextFolders });
+  return { folder, error: "", folders: nextFolders };
+}
+
+async function renameSessionFolderUnlocked(id, name) {
+  const folders = await listSessionFolders();
+  const target = folders.find(folder => folder.id === id);
+  if (!target) return { folder: null, error: "missing", folders };
+  const validation = validateSessionFolderName(name, folders, id);
+  if (validation.error) return { folder: target, error: validation.error, folders };
+  const nextFolders = folders.map(folder => (folder.id === id ? { ...folder, name: validation.name } : folder));
+  await chrome.storage.local.set({ [SESSION_FOLDERS_KEY]: nextFolders });
+  return { folder: nextFolders.find(folder => folder.id === id), error: "", folders: nextFolders };
+}
+
+async function setSessionFolderCollapsedUnlocked(id, collapsed) {
+  const folders = await listSessionFolders();
+  if (!folders.some(folder => folder.id === id)) return folders;
+  const nextFolders = folders.map(folder => (folder.id === id ? { ...folder, collapsed: collapsed === true } : folder));
+  await chrome.storage.local.set({ [SESSION_FOLDERS_KEY]: nextFolders });
+  return nextFolders;
+}
+
+/** Delete a folder. Its sessions are kept and become ungrouped. */
+async function deleteSessionFolderUnlocked(id) {
+  const folders = await listSessionFolders();
+  const nextFolders = folders.filter(folder => folder.id !== id);
+  const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
+  const now = Date.now();
+  for (const entry of sessions_index) {
+    if (entry?.folderId !== id) continue;
+    delete entry.folderId;
+    entry.updatedAt = now;
+  }
+  await chrome.storage.local.set({ [SESSION_FOLDERS_KEY]: nextFolders, sessions_index });
+  return nextFolders;
+}
+
+/**
+ * Put a session into a folder, or take it out with an empty folderId.
+ * @returns {Promise<boolean>} false when the session or folder does not exist
+ */
+async function moveSessionToFolderUnlocked(sessionId, folderId) {
+  const targetFolderId = String(folderId || "").trim();
+  if (targetFolderId) {
+    const folders = await listSessionFolders();
+    if (!folders.some(folder => folder.id === targetFolderId)) return false;
+  }
+  const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
+  const entry = sessions_index.find(s => s.id === sessionId);
+  if (!entry) return false;
+  if ((entry.folderId || "") === targetFolderId) return true;
+  if (targetFolderId) entry.folderId = targetFolderId;
+  else delete entry.folderId;
+  entry.updatedAt = Date.now();
+  await chrome.storage.local.set({ sessions_index });
+  return true;
+}
+
+export function createSessionFolder(...args) {
+  return runSessionWrite(() => createSessionFolderUnlocked(...args));
+}
+
+export function renameSessionFolder(...args) {
+  return runSessionWrite(() => renameSessionFolderUnlocked(...args));
+}
+
+export function setSessionFolderCollapsed(...args) {
+  return runSessionWrite(() => setSessionFolderCollapsedUnlocked(...args));
+}
+
+export function deleteSessionFolder(...args) {
+  return runSessionWrite(() => deleteSessionFolderUnlocked(...args));
+}
+
+export function moveSessionToFolder(...args) {
+  return runSessionWrite(() => moveSessionToFolderUnlocked(...args));
+}

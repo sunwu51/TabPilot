@@ -1,3 +1,4 @@
+/* global chrome */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getChromeStorageSnapshot, resetChromeMock } from "../../../test/setup";
 
@@ -52,5 +53,23 @@ describe("session keywords", () => {
     expect(result).toMatchObject({ updated: true, keywords: ["扩展调试", "关键词刷新"], keywordMessageIndex: 2 });
     expect(textComplete).toHaveBeenCalledTimes(2);
     expect(getChromeStorageSnapshot().sessions_index[0]).not.toHaveProperty("keywordRetryAfter");
+  });
+
+  it("keeps index changes made while keywords are being generated", async () => {
+    textComplete.mockImplementation(async () => {
+      const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
+      sessions_index[0].folderId = "f_work";
+      sessions_index[0].title = "Renamed";
+      await chrome.storage.local.set({ sessions_index });
+      return '["扩展调试","关键词刷新"]';
+    });
+
+    await refreshSessionKeywords("a", messages);
+
+    expect(getChromeStorageSnapshot().sessions_index[0]).toMatchObject({
+      folderId: "f_work",
+      title: "Renamed",
+      keywords: ["扩展调试", "关键词刷新"]
+    });
   });
 });

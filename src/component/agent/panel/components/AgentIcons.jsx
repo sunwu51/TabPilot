@@ -131,3 +131,86 @@ export function TextFileIcon({ size = 15 }) {
     </Icon>
   );
 }
+
+// ---------- history dropdown ----------
+
+// eslint-disable-next-line react/prop-types
+export function FolderIcon({ size = 14 }) {
+  return (
+    <Icon size={size}>
+      <path className="tb-fill-orange" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
+    </Icon>
+  );
+}
+
+// eslint-disable-next-line react/prop-types
+export function FolderPlusIcon({ size = 15 }) {
+  return (
+    <Icon size={size}>
+      <path className="tb-fill-orange" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
+      <path d="M12 10.5v6M9 13.5h6" />
+    </Icon>
+  );
+}
+
+/** Delete only the folder: its sessions stay. */
+// eslint-disable-next-line react/prop-types
+export function FolderRemoveIcon({ size = 15 }) {
+  return (
+    <Icon size={size}>
+      <path className="tb-fill-orange" d="M3 6.5A1.5 1.5 0 0 1 4.5 5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 8.7v9.8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z" />
+      <path d="M9 13.5h6" />
+    </Icon>
+  );
+}
+
+/** Take a session out of its folder. */
+// eslint-disable-next-line react/prop-types
+export function FolderOutIcon({ size = 15 }) {
+  return (
+    <Icon size={size}>
+      <path className="tb-fill-orange" d="M14 20H4.5A1.5 1.5 0 0 1 3 18.5v-12A1.5 1.5 0 0 1 4.5 5h4.3l2 2.2h8.7A1.5 1.5 0 0 1 21 8.7V12" />
+      <path d="M16 17h6M19.5 14.5L22 17l-2.5 2.5" />
+    </Icon>
+  );
+}
+
+// eslint-disable-next-line react/prop-types
+export function TrashIcon({ size = 14 }) {
+  return (
+    <Icon size={size}>
+      <path className="tb-fill-red" d="M5.8 7.5l1.1 11.4a2 2 0 0 0 2 1.8h6.2a2 2 0 0 0 2-1.8l1.1-11.4z" />
+      <path d="M10 11.5v5.5M14 11.5v5.5" />
+      <path d="M3.8 7.5h16.4" />
+      <path d="M9.3 7.5V5a1.3 1.3 0 0 1 1.3-1.3h2.8A1.3 1.3 0 0 1 14.7 5v2.5" />
+    </Icon>
+  );
+}
+
+// eslint-disable-next-line react/prop-types
+export function MoveIcon({ size = 14 }) {
+  return (
+    <Icon size={size}>
+      <path d="M4 8h15M15.5 4.5L19 8l-3.5 3.5" />
+      <path d="M20 16H5M8.5 12.5L5 16l3.5 3.5" />
+    </Icon>
+  );
+}
+
+// eslint-disable-next-line react/prop-types
+export function CloseIcon({ size = 14 }) {
+  return (
+    <Icon size={size}>
+      <path d="M6 6l12 12M18 6L6 18" />
+    </Icon>
+  );
+}
+
+// eslint-disable-next-line react/prop-types
+export function CheckIcon({ size = 14 }) {
+  return (
+    <Icon size={size}>
+      <path d="M4.5 12.5l5 5L19.5 7" />
+    </Icon>
+  );
+}

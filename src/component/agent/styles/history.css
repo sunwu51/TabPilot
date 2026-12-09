@@ -7,14 +7,24 @@
   position: absolute;
   top: calc(100% + 6px);
   right: 0;
+  /* Stable keyword fills: dark text on all of them, readable in both themes. */
+  --history-tag-1: #9fd3f5;
+  --history-tag-2: #ffd84d;
+  --history-tag-3: #8eedb5;
+  --history-tag-4: #ffaaaa;
+  --history-tag-5: #c9b8ff;
+  --history-tag-6: #ffb3dc;
+  /* Folder tint follows the orange folder icon; mixed so it works on both themes. */
+  --history-folder-bg: color-mix(in srgb, #ffc58f 16%, transparent);
+  --history-folder-head-bg: color-mix(in srgb, #ffc58f 42%, var(--c-surface));
   width: 296px;
   max-width: calc(100vw - 32px);
-  max-height: 360px;
+  max-height: 420px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 4px;
+  padding: 0 4px 4px;
   border: 2px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--agent-popover-bg);
@@ -156,4 +166,431 @@
   color: var(--c-on-soft);
   cursor: progress;
   opacity: 1;
+}
+
+.chat-history-keyword-badge[data-color] {
+  color: var(--c-on-soft);
+}
+
+.chat-history-keyword-badge[data-color="1"] { background: var(--history-tag-1); }
+.chat-history-keyword-badge[data-color="2"] { background: var(--history-tag-2); }
+.chat-history-keyword-badge[data-color="3"] { background: var(--history-tag-3); }
+.chat-history-keyword-badge[data-color="4"] { background: var(--history-tag-4); }
+.chat-history-keyword-badge[data-color="5"] { background: var(--history-tag-5); }
+.chat-history-keyword-badge[data-color="6"] { background: var(--history-tag-6); }
+
+/* ---------- toolbar & new folder ---------- */
+.chat-history-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 -4px 4px;
+  padding: 6px 8px 6px 10px;
+  border-bottom: 2px solid var(--c-line);
+  background: var(--agent-popover-bg);
+}
+
+.chat-history-toolbar-title {
+  flex: 1;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 800;
+}
+
+.chat-history-toolbar-count {
+  margin-left: 6px;
+  color: var(--c-fg-muted);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-history-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 1px 8px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-fg);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background-color var(--dur) ease;
+}
+
+.chat-history-chip-btn:hover:not(:disabled) {
+  background: var(--c-primary);
+  color: var(--c-on-soft);
+}
+
+.chat-history-chip-btn-current,
+.chat-history-chip-btn:disabled {
+  background: var(--c-primary-tint);
+  cursor: default;
+}
+
+.chat-history-new-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 2px;
+  padding: 6px;
+  border: 2px dashed var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+}
+
+.chat-history-new-folder-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-history-folder-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  padding: 2px 6px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  color: var(--c-fg);
+  font-size: 12px;
+  font-weight: 700;
+  outline: none;
+}
+
+.chat-history-folder-input:focus-visible {
+  border-color: var(--c-focus);
+}
+
+.chat-history-form-error {
+  padding: 0 6px;
+  color: var(--c-danger-text);
+  font-size: 11px;
+}
+
+/* ---------- folders ---------- */
+.chat-history-folder {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: var(--r-sm);
+  background: var(--history-folder-bg);
+}
+
+.chat-history-folder-open {
+  padding-bottom: 3px;
+}
+
+.chat-history-folder + .chat-history-folder {
+  margin-top: 2px;
+}
+
+/* Fixed height: 22px content row fits the hover buttons and the rename input, so the
+   header doesn't grow when they appear. */
+.chat-history-folder-head {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  height: 32px;
+  padding: 3px 4px 3px 6px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--history-folder-head-bg);
+  color: var(--c-fg);
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--dur) ease;
+}
+
+.chat-history-folder-head:hover {
+  background: var(--c-primary-tint);
+}
+
+.chat-history-folder-head:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 1px;
+}
+
+.chat-history-folder-caret {
+  flex: 0 0 10px;
+  font-size: 8px;
+  text-align: center;
+  transition: transform var(--dur) ease;
+}
+
+.chat-history-folder-open .chat-history-folder-caret {
+  transform: rotate(90deg);
+}
+
+.chat-history-folder-icon {
+  flex: 0 0 auto;
+}
+
+.chat-history-folder-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-history-folder-head .chat-history-item-status {
+  margin-left: 0;
+}
+
+.chat-history-folder-count {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border: 1px solid var(--c-line);
+  border-radius: 999px;
+  background: var(--c-surface);
+  font-size: 10px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-history-folder-actions {
+  display: none;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 1px;
+}
+
+.chat-history-folder-head:hover .chat-history-folder-actions,
+.chat-history-folder-head:focus-within .chat-history-folder-actions {
+  display: inline-flex;
+}
+
+.chat-history-folder-head .chat-history-folder-input {
+  box-sizing: border-box;
+  height: 22px;
+  padding: 0 6px;
+  line-height: 18px;
+}
+
+.chat-history-folder-head .chat-history-icon-btn {
+  box-sizing: border-box;
+  width: 22px;
+  height: 22px;
+}
+
+.chat-history-folder-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-left: 9px;
+  padding-left: 4px;
+  border-left: 2px dotted var(--c-fg-muted);
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+
+.chat-history-folder-empty {
+  padding: 8px;
+  color: var(--c-fg-muted);
+  font-size: 11px;
+}
+
+.chat-history-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  font-size: 11px;
+}
+
+.chat-history-confirm-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* ---------- ungrouped ---------- */
+.chat-history-ungrouped {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  border-radius: var(--r-sm);
+}
+
+.chat-history-section-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 2px 6px;
+  border: 2px dashed transparent;
+  border-radius: var(--r-sm);
+  color: var(--c-fg-muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.chat-history-section-label::after {
+  content: "";
+  flex: 1;
+  min-width: 12px;
+  border-top: 2px solid color-mix(in srgb, var(--c-fg-muted) 45%, transparent);
+}
+
+.chat-history-section-label-droppable {
+  border-color: var(--c-fg-muted);
+}
+
+.chat-history-section-hint {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* ---------- item actions, move menu, drag ---------- */
+.chat-history-item-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.chat-history-item-move {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--c-fg-muted);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  transition: background-color var(--dur) ease, border-color var(--dur) ease;
+}
+
+.chat-history-item:hover .chat-history-item-move,
+.chat-history-item:focus-within .chat-history-item-move,
+.chat-history-item-menu-open .chat-history-item-move {
+  opacity: 1;
+}
+
+.chat-history-item-move:hover,
+.chat-history-item-menu-open .chat-history-item-move {
+  border-color: var(--c-line);
+  background: var(--c-primary);
+  color: var(--c-on-soft);
+}
+
+.chat-history-move-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin: 2px 0 4px 8px;
+  padding: 6px;
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  background: var(--c-surface);
+  cursor: default;
+}
+
+.chat-history-move-label {
+  margin-right: 2px;
+  color: var(--c-fg-muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chat-history-item-dragging {
+  opacity: 0.45;
+}
+
+.chat-history-dragging .chat-history-item:hover {
+  background: transparent;
+}
+
+.chat-history-drop-over,
+.chat-history-folder-head.chat-history-drop-over {
+  outline: 2px dashed var(--c-focus);
+  outline-offset: -2px;
+  background: var(--c-primary-tint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-history-folder-caret {
+    transition: none;
+  }
+}
+
+/* ---------- icon buttons (label shows as a tooltip) ---------- */
+.chat-history-icon-btn {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--c-fg);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color var(--dur) ease, border-color var(--dur) ease;
+}
+
+.chat-history-icon-btn:hover:not(:disabled) {
+  border-color: var(--c-line);
+  background: var(--c-surface);
+}
+
+.chat-history-icon-btn-boxed {
+  width: 24px;
+  height: 24px;
+  border-color: var(--c-line);
+  background: var(--c-surface);
+}
+
+.chat-history-icon-btn-boxed:hover:not(:disabled) {
+  background: var(--c-primary);
+}
+
+.chat-history-icon-btn-danger:hover:not(:disabled),
+.chat-history-icon-btn-boxed-danger:hover:not(:disabled) {
+  border-color: var(--c-line);
+  background: var(--c-danger);
+}
+
+.chat-history-icon-btn-boxed-danger {
+  width: 24px;
+  height: 24px;
+  border-color: var(--c-line);
+  background: var(--c-surface);
+}
+
+.chat-history-icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.chat-history-icon-btn:focus-visible,
+.chat-history-item-move:focus-visible {
+  outline: 2px solid var(--c-focus);
+  outline-offset: 1px;
 }
