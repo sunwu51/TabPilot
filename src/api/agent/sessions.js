@@ -191,19 +191,29 @@ export async function pruneExpiredSessionLocks() {
  * Create a new session entry in the index. Does NOT save messages yet.
  * @param {string} id - session ID
  * @param {string} title - display title
+ * @param {{scheduledJobId?: string}} options
  */
-export async function createSession(id, title) {
-  const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
-  const now = Date.now();
-  sessions_index.unshift({
-    id,
-    title: title || "新会话",
-    createdAt: now,
-    updatedAt: now,
-    startedAt: 0,
-    manualTitle: false
+export function createSession(id, title, { scheduledJobId } = {}) {
+  return runSessionWrite(async () => {
+    const { sessions_index } = await chrome.storage.local.get({ sessions_index: [] });
+    const now = Date.now();
+    const entry = {
+      id,
+      title: title || "新会话",
+      createdAt: now,
+      updatedAt: now,
+      startedAt: 0,
+      manualTitle: false
+    };
+    const updates = { sessions_index: [entry, ...sessions_index] };
+    if (scheduledJobId) {
+      const folders = await listSessionFolders();
+      const previousFolderCount = folders.length;
+      entry.folderId = getOrCreateScheduledFolder(folders, scheduledJobId, title).id;
+      if (folders.length > previousFolderCount) updates[SESSION_FOLDERS_KEY] = folders;
+    }
+    await chrome.storage.local.set(updates);
   });
-  await chrome.storage.local.set({ sessions_index });
 }
 
 /*
@@ -1055,6 +1065,7 @@ export function saveSessionMeta(...args) {
  */
 export const SESSION_FOLDERS_KEY = "agent_session_folders";
 export const SESSION_FOLDER_NAME_MAX_LENGTH = 40;
+const SCHEDULED_SESSION_FOLDERS_MIGRATED_KEY = "agent_scheduled_session_folders_migrated";
 
 function normalizeSessionFolder(folder) {
   if (!folder || typeof folder !== "object") return null;
@@ -1092,6 +1103,48 @@ export async function listSessionFolders() {
 
 function generateSessionFolderId() {
   return `f_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function getOrCreateScheduledFolder(folders, jobId, label) {
+  const id = `scheduled-folder:${jobId}`;
+  const existing = folders.find(folder => folder.id === id);
+  if (existing) return existing;
+
+  const baseName = `定时任务: ${String(label || "").trim() || jobId}`;
+  let name = baseName.slice(0, SESSION_FOLDER_NAME_MAX_LENGTH).trimEnd();
+  for (let number = 2; validateSessionFolderName(name, folders).error === "duplicate"; number++) {
+    const suffix = ` (${number})`;
+    name = `${baseName.slice(0, SESSION_FOLDER_NAME_MAX_LENGTH - suffix.length).trimEnd()}${suffix}`;
+  }
+  const folder = { id, name, collapsed: true, createdAt: Date.now() };
+  folders.push(folder);
+  return folder;
+}
+
+export function migrateScheduledSessionFolders() {
+  return runSessionWrite(async () => {
+    const { [SCHEDULED_SESSION_FOLDERS_MIGRATED_KEY]: migrated } = await chrome.storage.local.get(SCHEDULED_SESSION_FOLDERS_MIGRATED_KEY);
+    if (migrated) return listSessionFolders();
+
+    const { sessions_index, scheduledJobs, [SESSION_FOLDERS_KEY]: storedFolders } = await chrome.storage.local.get({
+      sessions_index: [], scheduledJobs: [], [SESSION_FOLDERS_KEY]: []
+    });
+    const folders = normalizeSessionFolders(storedFolders);
+    const jobLabels = new Map((Array.isArray(scheduledJobs) ? scheduledJobs : []).map(job => [job.id, job.label]));
+    const folderIds = new Set(folders.map(folder => folder.id));
+    let changed = false;
+    for (const entry of sessions_index) {
+      const jobId = /^scheduled_(sched_.+)_\d+$/.exec(entry.id)?.[1];
+      if (!jobId || folderIds.has(entry.folderId)) continue;
+      entry.folderId = getOrCreateScheduledFolder(folders, jobId, jobLabels.get(jobId) || entry.title).id;
+      changed = true;
+    }
+    await chrome.storage.local.set({
+      [SCHEDULED_SESSION_FOLDERS_MIGRATED_KEY]: true,
+      ...(changed ? { sessions_index, [SESSION_FOLDERS_KEY]: folders } : {})
+    });
+    return folders;
+  });
 }
 
 /**

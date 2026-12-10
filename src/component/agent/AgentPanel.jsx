@@ -63,6 +63,7 @@ import {
   loadDefaultNewSessionSystemPrompt,
   saveDefaultNewSessionSystemPrompt,
   listSessionFolders,
+  migrateScheduledSessionFolders,
   normalizeSessionFolders,
   SESSION_FOLDERS_KEY
 } from "../../api/agent/sessions";
@@ -521,13 +522,6 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   }, [showHistory]);
   const [sessions, setSessions] = useState([]);
   const [sessionFolders, setSessionFolders] = useState([]);
-  useEffect(() => {
-    let disposed = false;
-    listSessionFolders()
-      .then(folders => { if (!disposed) setSessionFolders(folders); })
-      .catch(error => console.error("Failed to load history folders:", error));
-    return () => { disposed = true; };
-  }, []);
   const [mcpTools, setMcpTools] = useState([]);   // MCP tools from connected servers
   const [agentSkills, setAgentSkills] = useState(EMPTY_AGENT_SKILLS);
   const [skillsLoading, setSkillsLoading] = useState(false);
@@ -837,8 +831,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
           scheduledJobRef.current = response.job;
           const id = response.job.sessionId;
           if (!id) throw new Error("Scheduled run has no session ID");
-          await createSession(id, response.job.label || "Scheduled run");
+          await createSession(id, response.job.label || "Scheduled run", { scheduledJobId: scheduledRunId });
           await saveSessionMeta(id, { scheduledJobId: scheduledRunId });
+          await refreshHistoryLists();
           await openSession(id, { skipLockPrompt: true });
           const config = await getLLMConfig();
           if (!isLlmConfigUsable(config)) throw new Error("Configure an LLM model before running scheduled sessions");
@@ -851,6 +846,11 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       }
       const currentWindowId = await getCurrentWindowId();
       await pruneExpiredSessionLocks();
+      try {
+        setSessionFolders(await migrateScheduledSessionFolders());
+      } catch (error) {
+        console.error("Failed to load history folders:", error);
+      }
       const allSessions = await listSessions();
       const defaultSystemPrompt = await loadDefaultNewSessionSystemPrompt();
       setDefaultNewSessionSystemPrompt(defaultSystemPrompt);
@@ -1240,7 +1240,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     const windowId = await getCurrentWindowId();
     const restored = await pickInitialUnlockedSession(remainingSessions, windowId);
     if (restored) {
-      await openSession(restored.id, { skipLockPrompt: true });
+      await openSession(restored.id, { skipLockPrompt: true, keepHistoryOpen: true });
     } else {
       await createAndOpenFreshSession(defaultNewSessionSystemPromptRef.current);
     }
@@ -2119,7 +2119,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     setPendingApproval(runtime.pendingApproval || null);
     restoreComposerDraft(id);
     setImageEditRequest(null);
-    setShowHistory(false);
+    if (!options.keepHistoryOpen) setShowHistory(false);
     perf.mark("after-state-queue");
     perf.flushAfterPaint(messagesScrollerRef);
     void loadSessionImagesIntoCache(id, perf).then((loaded) => {
@@ -2646,7 +2646,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
           const windowId = await getCurrentWindowId();
           const restored = await pickInitialUnlockedSession(updated, windowId);
           if (restored) {
-            await openSession(restored.id, { skipLockPrompt: true });
+            await openSession(restored.id, { skipLockPrompt: true, keepHistoryOpen: true });
           } else {
             await createAndOpenFreshSession(defaultNewSessionSystemPrompt);
           }
