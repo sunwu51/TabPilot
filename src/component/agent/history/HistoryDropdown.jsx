@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { tr } from "../../../i18n";
 import {
   createSessionFolder,
@@ -27,6 +27,8 @@ import {
 const SESSION_DRAG_TYPE = "application/x-tabmanager-session";
 const UNGROUPED_DROP = "__ungrouped__";
 const AUTO_EXPAND_DELAY_MS = 600;
+const MIN_HISTORY_HEIGHT = 120;
+const HISTORY_BOTTOM_MARGIN = 8;
 
 function folderNameError(error, name) {
   if (error === "empty") return tr("目录名称不能为空", "Folder name can't be empty");
@@ -114,6 +116,46 @@ export default function HistoryDropdown({
   const draggingRef = useRef("");
   const autoExpandRef = useRef({ folderId: "", timer: null });
   const dropdownRef = useRef(null);
+  const scrollRef = useRef(null);
+  const resizeDragRef = useRef(null);
+  const [height, setHeight] = useState(null);
+  const [availableHeight, setAvailableHeight] = useState(null);
+
+  useLayoutEffect(() => {
+    function measureAvailableHeight() {
+      const top = dropdownRef.current.getBoundingClientRect().top;
+      setAvailableHeight(Math.max(0, Math.floor(window.innerHeight - top - HISTORY_BOTTOM_MARGIN)));
+    }
+    measureAvailableHeight();
+    window.addEventListener("resize", measureAvailableHeight);
+    return () => window.removeEventListener("resize", measureAvailableHeight);
+  }, []);
+
+  function resizeHistory(nextHeight) {
+    const limit = availableHeight ?? window.innerHeight;
+    setHeight(Math.min(limit, Math.max(MIN_HISTORY_HEIGHT, Math.round(nextHeight))));
+  }
+
+  function startResize(event) {
+    if (event.button !== 0 || resizeDragRef.current) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    resizeDragRef.current = {
+      pointerId: event.pointerId,
+      startY: event.clientY,
+      startHeight: dropdownRef.current.getBoundingClientRect().height
+    };
+  }
+
+  function moveResize(event) {
+    const drag = resizeDragRef.current;
+    if (drag && drag.pointerId === event.pointerId) {
+      resizeHistory(drag.startHeight + event.clientY - drag.startY);
+    }
+  }
+
+  function endResize(event) {
+    if (resizeDragRef.current?.pointerId === event.pointerId) resizeDragRef.current = null;
+  }
   const busyRef = useRef(false);
   // Mirrors renamingFolderId so a blur fired after Escape can't save the draft.
   const renamingRef = useRef("");
@@ -171,7 +213,7 @@ export default function HistoryDropdown({
     setCreateError("");
     setPendingMoveSessionId(sessionIdToMove);
     setMoveMenuSessionId("");
-    if (dropdownRef.current) dropdownRef.current.scrollTop = 0;
+    if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }
 
   function cancelCreate() {
@@ -562,13 +604,8 @@ export default function HistoryDropdown({
   const draggingSession = draggingSessionId ? sessions.find(s => s.id === draggingSessionId) : null;
   const ungroupedDroppable = !!(draggingSession && sessionFolderId(draggingSession));
 
-  return (
-    <div
-      ref={dropdownRef}
-      className={`chat-history-dropdown${draggingSessionId ? " chat-history-dragging" : ""}`}
-      onDragOver={handleDragOver}
-      onDrop={handleDrop}
-    >
+  const content = (
+    <>
       <div className="chat-history-toolbar">
         <span className="chat-history-toolbar-title">
           {tr("历史会话", "History")}
@@ -622,6 +659,39 @@ export default function HistoryDropdown({
           </div>
         )
       ) : ungrouped.map(renderSession)}
+    </>
+  );
+
+  const resizeLabel = tr("调整历史列表高度", "Resize history list");
+  return (
+    <div
+      ref={dropdownRef}
+      className={`chat-history-dropdown${draggingSessionId ? " chat-history-dragging" : ""}`}
+      style={{
+        height: height ?? undefined,
+        "--history-max-height": height === null ? undefined : `${height}px`,
+        "--history-available-height": availableHeight === null ? undefined : `${availableHeight}px`
+      }}
+      onDragOver={handleDragOver}
+      onDrop={handleDrop}
+    >
+      <div ref={scrollRef} className="chat-history-scroll">{content}</div>
+      <button
+        type="button"
+        className="chat-history-resize"
+        aria-label={resizeLabel}
+        title={resizeLabel}
+        onPointerDown={startResize}
+        onPointerMove={moveResize}
+        onPointerUp={endResize}
+        onPointerCancel={endResize}
+        onLostPointerCapture={endResize}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+          event.preventDefault();
+          resizeHistory(dropdownRef.current.getBoundingClientRect().height + (event.key === "ArrowDown" ? 24 : -24));
+        }}
+      />
     </div>
   );
 }

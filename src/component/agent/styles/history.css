@@ -19,21 +19,60 @@
   --history-folder-head-bg: color-mix(in srgb, #ffc58f 42%, var(--c-surface));
   width: 296px;
   max-width: calc(100vw - 32px);
-  max-height: 420px;
-  overflow-y: auto;
+  box-sizing: border-box;
+  max-height: min(var(--history-max-height, 420px), var(--history-available-height, 100dvh));
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: 0 4px 4px;
   border: 2px solid var(--c-line);
   border-radius: var(--r-md);
   background: var(--agent-popover-bg);
   color: var(--c-fg);
   box-shadow: var(--shadow-lg);
   z-index: var(--z-popover);
+  animation: camel-fade-in var(--dur-slow) ease-out;
+}
+
+.chat-history-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 0 4px;
   scrollbar-width: thin;
   scrollbar-color: var(--c-primary) transparent;
-  animation: camel-fade-in var(--dur-slow) ease-out;
+}
+
+.chat-history-resize {
+  flex: 0 0 12px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.chat-history-resize::after {
+  content: "";
+  width: 30px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--c-fg-muted);
+}
+
+.chat-history-resize:hover,
+.chat-history-resize:focus-visible {
+  background: var(--c-primary-tint);
+}
+
+.chat-history-resize:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: -2px;
 }
 
 .chat-history-empty {

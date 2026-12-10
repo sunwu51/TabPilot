@@ -52,6 +52,33 @@ const titles = () => Array.from(document.querySelectorAll(".chat-history-folder-
   .map(node => node.firstChild?.textContent || node.textContent);
 
 describe("HistoryDropdown", () => {
+  it("resizes from the bottom handle and caps the height at the viewport edge", () => {
+    seed();
+    render(<Harness />);
+    const handle = screen.getByRole("button", { name: "调整历史列表高度" });
+    const dropdown = handle.closest(".chat-history-dropdown");
+    const capture = vi.fn();
+    Object.defineProperty(handle, "setPointerCapture", { value: capture });
+    vi.spyOn(dropdown, "getBoundingClientRect").mockReturnValue({ top: 70, height: 420 });
+    fireEvent(window, new Event("resize"));
+
+    expect(dropdown.style.height).toBe("");
+    fireEvent.pointerDown(handle, { pointerId: 1, button: 0, clientY: 490 });
+    expect(capture).toHaveBeenCalledWith(1);
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 590 });
+    expect(dropdown.style.height).toBe("520px");
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: window.innerHeight + 100 });
+    expect(dropdown.style.height).toBe(`${window.innerHeight - 78}px`);
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 70 });
+    expect(dropdown.style.height).toBe("120px");
+    fireEvent.pointerUp(handle, { pointerId: 1 });
+    fireEvent.pointerMove(handle, { pointerId: 1, clientY: 590 });
+    expect(dropdown.style.height).toBe("120px");
+
+    fireEvent.keyDown(handle, { key: "ArrowDown" });
+    expect(dropdown.style.height).toBe("444px");
+  });
+
   it("shows folders first by latest activity, hides collapsed contents and flags their status", () => {
     seed();
     render(<Harness />);

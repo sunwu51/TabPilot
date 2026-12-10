@@ -94,6 +94,23 @@ describe("AgentPanel pending cards across session switches", () => {
     await screen.findByText(marker, { selector: ".chat-bubble-user" });
   }
 
+  it("keeps history open after deleting the active session and its replacement", async () => {
+    render(<AgentPanel />);
+    await screen.findByText("甲的消息", { selector: ".chat-bubble-user" });
+    const historyToggle = screen.getByTitle("历史");
+    fireEvent.click(historyToggle);
+
+    fireEvent.click(await screen.findByRole("button", { name: "删除会话 会话甲" }));
+    await screen.findByText("乙的消息", { selector: ".chat-bubble-user" });
+    expect(historyToggle).toHaveAttribute("aria-expanded", "true");
+    expect(screen.queryByText("会话甲", { selector: ".chat-history-item-title" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "删除会话 会话乙" }));
+    await screen.findByText("新会话", { selector: ".chat-title-row .chat-session-title-text" });
+    expect(screen.queryByText("会话乙", { selector: ".chat-history-item-title" })).not.toBeInTheDocument();
+    expect(historyToggle).toHaveAttribute("aria-expanded", "true");
+  });
+
   it("keeps the user input card after switching away and back", async () => {
     const callbacks = await startRun();
     act(() => {

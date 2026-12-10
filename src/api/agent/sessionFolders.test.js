@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  createSession,
   createSessionFolder,
   deleteSessionFolder,
   listSessionFolders,
+  migrateScheduledSessionFolders,
   moveSessionToFolder,
   renameSessionFolder,
   SESSION_FOLDERS_KEY,
@@ -12,6 +14,51 @@ import {
 import { getChromeStorageSnapshot, resetChromeMock } from "../../../test/setup";
 
 describe("session folders", () => {
+  it("groups runs by job ID in collapsed folders, even for jobs with the same label", async () => {
+    resetChromeMock();
+    await Promise.all([
+      createSession("scheduled_sched_a_1", "每小时检查", { scheduledJobId: "sched_a" }),
+      createSession("scheduled_sched_a_2", "每小时检查", { scheduledJobId: "sched_a" }),
+      createSession("scheduled_sched_b_3", "每小时检查", { scheduledJobId: "sched_b" }),
+      createSession("manual", "手动会话")
+    ]);
+
+    const [first, second] = await listSessionFolders();
+    expect(first).toMatchObject({ name: "定时任务: 每小时检查", collapsed: true });
+    expect(second).toMatchObject({ name: "定时任务: 每小时检查 (2)", collapsed: true });
+    expect(getChromeStorageSnapshot().sessions_index).toMatchObject([
+      { id: "manual" },
+      { id: "scheduled_sched_b_3", folderId: second.id },
+      { id: "scheduled_sched_a_2", folderId: first.id },
+      { id: "scheduled_sched_a_1", folderId: first.id }
+    ]);
+    expect(getChromeStorageSnapshot().sessions_index[0]).not.toHaveProperty("folderId");
+  });
+
+  it("backfills older runs without overwriting manual folder choices or regrouping moved sessions", async () => {
+    resetChromeMock({
+      sessions_index: [
+        { id: "scheduled_sched_a_1", title: "旧标题" },
+        { id: "scheduled_sched_a_2", title: "其他标题" },
+        { id: "scheduled_sched_a_3", folderId: "manual" },
+        { id: "scheduled_sched_b_1", title: "已删除任务的会话" }
+      ],
+      scheduledJobs: [{ id: "sched_a", label: "每小时检查" }],
+      [SESSION_FOLDERS_KEY]: [{ id: "manual", name: "手动分组" }]
+    });
+
+    const [, hourly, removed] = await migrateScheduledSessionFolders();
+    expect(hourly.name).toBe("定时任务: 每小时检查");
+    expect(removed.name).toBe("定时任务: 已删除任务的会话");
+    expect(getChromeStorageSnapshot().sessions_index.map(entry => entry.folderId)).toEqual([
+      hourly.id, hourly.id, "manual", removed.id
+    ]);
+
+    await moveSessionToFolder("scheduled_sched_a_1", "");
+    await migrateScheduledSessionFolders();
+    expect(getChromeStorageSnapshot().sessions_index[0]).not.toHaveProperty("folderId");
+  });
+
   it("creates folders and rejects empty or duplicate names", async () => {
     resetChromeMock({ sessions_index: [] });
 
