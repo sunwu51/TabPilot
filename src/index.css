@@ -169,6 +169,134 @@ html, body, #root {
   white-space: nowrap;
 }
 
+.provider-list, .provider-catalog {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.provider-group, .provider-catalog {
+  min-width: 0;
+  padding: 6px 10px;
+  border: 1px solid #e2e5ed;
+  border-radius: 9px;
+  background: white;
+}
+
+.provider-group summary, .provider-actions, .provider-catalog label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.provider-group summary {
+  cursor: pointer;
+  padding: 4px 0;
+  color: #374151;
+}
+
+.provider-group summary::before {
+  content: "›";
+  font-size: 18px;
+  line-height: 1;
+  transition: transform 150ms ease;
+}
+
+.provider-group[open] summary::before {
+  transform: rotate(90deg);
+}
+
+.provider-group summary strong, .provider-group summary small {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.provider-group summary span {
+  font-size: 11px;
+  background: #f1f3f8;
+  padding: 1px 7px;
+  border-radius: 12px;
+}
+
+.provider-group summary small {
+  margin-left: auto;
+  color: var(--w-indigo);
+}
+
+.dialog-dialog .provider-group .settings-model-badges {
+  padding: 7px 6px 8px 0;
+  gap: 10px;
+}
+
+.dialog-dialog .provider-group .settings-model-badge:focus-within button,
+.provider-actions button {
+  display: inline-flex;
+  cursor: pointer;
+}
+
+.provider-actions {
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #475569;
+}
+
+.provider-actions button {
+  padding: 5px 6px;
+  border-radius: 5px;
+  color: var(--w-indigo);
+  font-weight: 600;
+}
+
+.provider-actions button:hover {
+  background: #eef2ff;
+}
+
+.provider-actions button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+.provider-actions .provider-remove {
+  margin-left: auto;
+  color: #b45353;
+}
+
+.provider-catalog input[type=search] {
+  padding: 6px;
+  border-bottom: 1px solid #e2e5ed;
+  min-width: 0;
+}
+
+.provider-results {
+  max-height: min(36vh, 260px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.provider-catalog label {
+  padding: 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+  accent-color: var(--w-indigo);
+}
+
+.provider-results label:hover {
+  background: #f5f7ff;
+}
+
+.provider-results label:has(:disabled) {
+  color: #94a3b8;
+  cursor: default;
+}
+
+.provider-results small {
+  white-space: nowrap;
+  margin-left: auto;
+}
+
 .dialog-dialog .settings-model-badges {
   display: flex;
   flex-wrap: wrap;

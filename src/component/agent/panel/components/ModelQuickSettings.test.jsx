@@ -25,7 +25,7 @@ const info = {
   imageModel: "gemini-3-pro-image",
   llmModels: [
     { id: "a", name: "gpt-5.6-terra", apiType: "openai", baseUrl: "" },
-    { id: "b", name: "claude-opus-5-5", apiType: "anthropic", baseUrl: "" }
+    { id: "b", name: "claude-opus-5-5", apiType: "anthropic", baseUrl: "https://api.anthropic.com" }
   ],
   activeLlmModelId: "a",
   imageModels: [{ id: "img", name: "gemini-3-pro-image", imageApiProtocol: "generate", imageBaseUrl: "" }],
@@ -73,9 +73,32 @@ describe("ModelQuickSettings", () => {
     expect(handlers.onReasoningChange).toHaveBeenCalledWith("turbo");
   });
 
+  it("searches across providers", () => {
+    const handlers = renderSettings();
+    fireEvent.click(screen.getByRole("button", { name: "gpt-5.6-terra" }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "OPUS" } });
+    fireEvent.click(screen.getByRole("button", { name: /claude-opus-5-5.*anthropic/ }));
+    expect(handlers.onSelectModel).toHaveBeenCalledWith("llm", "b");
+  });
+
+  it("shows the provider first even for one connection, then its model IDs", () => {
+    const model = { ...info.llmModels[1], providerName: "Team", model: "claude-id" };
+    const handlers = renderSettings({ info: { ...info, llmModels: [model] } });
+    fireEvent.click(screen.getByRole("button", { name: "gpt-5.6-terra" }));
+    expect(screen.queryByText("claude-id")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Team/ }));
+    expect(screen.getByRole("button", { name: "claude-id" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /返回|Back/ }));
+    expect(screen.queryByText("claude-id")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Team/ }));
+    fireEvent.click(screen.getByRole("button", { name: "claude-id" }));
+    expect(handlers.onSelectModel).toHaveBeenCalledWith("llm", "b");
+  });
+
   it("opens the model picker from the model name and selects language or image models", () => {
     const handlers = renderSettings();
     fireEvent.click(screen.getByRole("button", { name: "gpt-5.6-terra" }));
+    fireEvent.click(screen.getByRole("button", { name: /anthropic/ }));
     fireEvent.click(screen.getByRole("button", { name: "claude-opus-5-5" }));
     expect(handlers.onSelectModel).toHaveBeenCalledWith("llm", "b");
 

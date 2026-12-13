@@ -1,6 +1,7 @@
 /* eslint-disable react/prop-types */
 import { useEffect, useState } from "react";
 import { MODEL_CONTEXT_LIMIT_OPTIONS } from "../../../../api/llm";
+import { groupProviders } from "../../../../api/llm/core/modelProviders";
 import { tr } from "../../../../i18n";
 import { formatModelName, isCustomReasoningEffort, normalizeReasoningEffort } from "../utils/llmStats";
 
@@ -137,16 +138,6 @@ export default function ModelQuickSettings({
                   <span>{modelName}</span>
                   <span aria-hidden="true">›</span>
                 </button>
-                <button
-                  type="button"
-                  className="model-quick-reset"
-                  title={tr("思考强度恢复默认", "Reset reasoning effort")}
-                  aria-label={tr("思考强度恢复默认", "Reset reasoning effort")}
-                  disabled={reasoningEffort === "default"}
-                  onClick={() => onReasoningChange("default")}
-                >
-                  ↺
-                </button>
               </div>
 
               <div className="model-quick-section-label">{t("reasoningEffort")}</div>
@@ -160,6 +151,7 @@ export default function ModelQuickSettings({
               <div className={`model-quick-custom${customActive ? " is-active" : ""}`}>
                 <span>{t("reasoningCustom")}</span>
                 <input
+                  className="model-quick-input"
                   type="text"
                   value={customDraft}
                   maxLength={64}
@@ -187,23 +179,10 @@ export default function ModelQuickSettings({
             </>
           ) : (
             <>
-              <div className="model-quick-picker-head">
-                <button type="button" className="model-quick-back" onClick={() => setView("main")}>‹ {tr("返回", "Back")}</button>
-              </div>
-              <div className="model-quick-section-label">{tr("语言模型", "Language model")}</div>
-              {info.llmModels.length === 0 ? (
-                <div className="chat-input-model-menu-empty">{tr("未配置模型", "No model configured")}</div>
-              ) : info.llmModels.map(item => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`chat-input-model-menu-item${item.id === info.activeLlmModelId ? " chat-input-model-menu-item-active" : ""}`}
-                  onClick={() => { void onSelectModel("llm", item.id); setView("main"); }}
-                  title={`${item.name}\n${item.apiType}\n${item.baseUrl}`}
-                >
-                  <span>{item.name}</span>
-                </button>
-              ))}
+              <LanguagePicker info={info} back={() => setView("main")} select={id => {
+                void onSelectModel("llm", id);
+                setView("main");
+              }} />
               <div className="model-quick-section-label model-quick-section-label-spaced">{tr("图像模型", "Image model")}</div>
               {info.imageModels.length === 0 ? (
                 <div className="chat-input-model-menu-empty">{tr("未配置图片模型", "No image model configured")}</div>
@@ -223,5 +202,59 @@ export default function ModelQuickSettings({
         </div>
       )}
     </div>
+  );
+}
+
+function LanguagePicker({ info, back, select }) {
+  const [providerId, setProviderId] = useState("");
+  const [query, setQuery] = useState("");
+  const groups = groupProviders(info.llmModels);
+  const current = groups.find(group => group.id === providerId);
+  const search = query.trim().toLowerCase();
+  const showGroups = groups.length > 0 && !current && !search;
+  const results = (current ? [current] : groups).flatMap(group =>
+    group.models.filter(item => [item.model, item.name, group.label].some(value => value?.toLowerCase().includes(search)))
+      .map(item => ({ item, group })));
+
+  function navigate(id) {
+    setProviderId(id);
+    setQuery("");
+  }
+
+  return (
+    <>
+      <div className="model-quick-picker-head">
+        <button type="button" className="model-quick-back" onClick={() => current ? navigate("") : back()}>
+          ‹ {tr("返回", "Back")}
+        </button>
+        <span className="model-quick-section-label">{current?.label || (showGroups
+          ? tr("选择供应商", "Choose provider") : tr("语言模型", "Language model"))}</span>
+      </div>
+      {info.llmModels.length > 0 && (
+        <input className="model-quick-input" type="search" value={query}
+          placeholder={tr("搜索模型", "Search models")} onChange={event => setQuery(event.target.value)} />
+      )}
+      <div className="model-quick-results" key={providerId + ":" + search}>
+        {showGroups ? groups.map(group => {
+          const active = group.models.some(item => item.id === info.activeLlmModelId);
+          return (
+            <button key={group.id} type="button" onClick={() => navigate(group.id)}
+              className={`chat-input-model-menu-item model-quick-provider${active ? " chat-input-model-menu-item-active" : ""}`}>
+              <span>{group.label}</span><small>{active && "✓ "}{group.models.length} ›</small>
+            </button>
+          );
+        }) : results.map(({ item, group }) => (
+          <button key={item.id} type="button"
+            className={`chat-input-model-menu-item${item.id === info.activeLlmModelId ? " chat-input-model-menu-item-active" : ""}`}
+            onClick={() => select(item.id)} title={[group.label, item.model, item.baseUrl].join("\n")}>
+            <span>{item.model || item.name}</span>
+            {!current && <small>{group.label}</small>}
+          </button>
+        ))}
+        {!results.length && <div className="chat-input-model-menu-empty">
+          {search ? tr("没有匹配的模型", "No matching models") : tr("未配置模型", "No model configured")}
+        </div>}
+      </div>
+    </>
   );
 }

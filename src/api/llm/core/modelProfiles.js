@@ -215,6 +215,8 @@ function normalizeLlmModelProfile(item, index) {
   if (!model && !baseUrl && !apiKey) return null;
   return {
     id: String(item.id || `llm_${index + 1}`).trim() || `llm_${index + 1}`,
+    ...(item.providerId ? { providerId: String(item.providerId).trim() } : {}),
+    ...(item.providerName ? { providerName: String(item.providerName).trim() } : {}),
     name: String(item.name || model || `模型 ${index + 1}`).trim() || `模型 ${index + 1}`,
     apiType,
     baseUrl,
