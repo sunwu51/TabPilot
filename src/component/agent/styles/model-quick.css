@@ -56,12 +56,11 @@
 }
 
 .model-quick-head {
-  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 1px;
-  padding: 0 24px 4px;
+  padding-bottom: 4px;
 }
 
 .model-quick-effort-title {
@@ -99,32 +98,6 @@
 .model-quick-model-link:hover {
   background: var(--c-surface);
   color: var(--c-fg);
-}
-
-.model-quick-reset {
-  position: absolute;
-  top: 0;
-  right: 0;
-  width: 22px;
-  height: 22px;
-  border: 2px solid transparent;
-  border-radius: var(--r-sm);
-  background: transparent;
-  color: var(--c-fg-muted);
-  font-size: 14px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.model-quick-reset:hover:not(:disabled) {
-  border-color: var(--c-line);
-  background: var(--c-surface);
-  color: var(--c-fg);
-}
-
-.model-quick-reset:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 
 .model-quick-section-label {
@@ -282,8 +255,13 @@
   font-weight: 800;
 }
 
-.model-quick-custom input {
+.model-quick-custom .model-quick-input {
   flex: 1 1 auto;
+}
+
+.model-quick-input {
+  box-sizing: border-box;
+  flex-shrink: 0;
   min-width: 0;
   height: 24px;
   border: 2px solid var(--c-line);
@@ -296,7 +274,7 @@
   outline: none;
 }
 
-.model-quick-custom input:focus {
+.model-quick-input:focus {
   box-shadow: var(--shadow-focus);
 }
 
@@ -329,7 +307,8 @@
 
 .model-quick-picker-head {
   display: flex;
-  align-items: center;
+  flex-direction: column;
+  align-items: flex-start;
   padding-bottom: 2px;
 }
 
@@ -352,4 +331,33 @@
 .model-quick-image-item.chat-input-model-menu-item-active {
   background: color-mix(in srgb, var(--c-success) 35%, var(--c-surface));
   box-shadow: inset 3px 0 0 var(--c-success-strong);
+}
+
+.model-quick-results {
+  max-height: min(40vh, 260px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.model-quick-picker-head .model-quick-section-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.model-quick-provider small {
+  flex-shrink: 0;
+}
+
+.model-quick-provider {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.model-quick-results small {
+  color: var(--c-fg-muted);
 }

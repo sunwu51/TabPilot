@@ -2,6 +2,8 @@
 import { Button, Card, Checkbox, Details, Dialog, Input, Select } from "@sunwu51/camel-ui";
 import { useEffect, useRef, useState } from "react";
 import SubscriptionUsage from "./SubscriptionUsage";
+import ModelImport from "./ModelImport";
+import { groupProviders, providerLabel, sameConnection, withProviderIds } from "../api/llm/core/modelProviders";
 import MemoryManager from "./MemoryManager";
 import toast from "react-hot-toast";
 import { resolveLlmRequestUrl } from "../api/llm/core/endpoint";
@@ -130,6 +132,10 @@ function SettingsDialogBody() {
   const [apiKey, setApiKey] = useState(DEFAULT_LLM_MODEL_DRAFT.apiKey);
   const [model, setModel] = useState(DEFAULT_LLM_MODEL_DRAFT.model);
   const [nativeWebSearch, setNativeWebSearch] = useState(false);
+  const [providerName, setProviderName] = useState("");
+  const [editingProviderId, setEditingProviderId] = useState("");
+  const [savingModels, setSavingModels] = useState(false);
+  const modelFormRef = useRef(null);
   const [llmModels, setLlmModels] = useState(DEFAULT_SETTINGS.llmConfig.llmModels);
   const [activeLlmModelId, setActiveLlmModelId] = useState(DEFAULT_SETTINGS.llmConfig.activeLlmModelId);
   const [keywordSummaryUseCustomModel, setKeywordSummaryUseCustomModel] = useState(DEFAULT_SETTINGS.llmConfig.keywordSummaryUseCustomModel);
@@ -194,6 +200,30 @@ function SettingsDialogBody() {
     { label: "32k", value: 32000 },
     { label: "128k", value: 128000 }
   ];
+  const providers = groupProviders(llmModels);
+  const modelLabels = new Map();
+  const labels = new Set();
+  for (const group of providers) {
+    for (const item of group.models) {
+      const label = `${item.name} (${item.model})`;
+      modelLabels.set(item.id, labels.has(label) ? `${label} · ${group.label}` : label);
+      labels.add(label);
+    }
+  }
+  const connection = { apiType, baseUrl: baseUrl.trim(), apiKey: apiKey.trim() };
+  const matchingProvider = providers.find(group => sameConnection(group.models[0], connection));
+  const editingProvider = providers.find(group => group.id === editingProviderId);
+  useEffect(() => {
+    if (llmModelFormOpen) modelFormRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [llmFormKey, llmModelFormOpen]);
+  const apiOptions = [
+    { label: "OpenAI Chat Completions", type: API_TYPES.OPENAI_CHAT_COMPLETIONS },
+    { label: "OpenAI Responses", type: API_TYPES.OPENAI_RESPONSES },
+    { label: "Anthropic", type: API_TYPES.ANTHROPIC }
+  ];
+  if (!editingLlmModelId && !editingProvider) {
+    apiOptions.push({ label: "OpenAI Subscription", type: API_TYPES.OPENAI_SUBSCRIPTION });
+  }
   const resolvedApiUrl = resolveLlmRequestUrl(apiType, baseUrl);
   const resolvedImageGenUrl = resolveImageApiRequestUrl(imageBaseUrl, "generations");
   const resolvedImageEditUrl = resolveImageApiRequestUrl(imageBaseUrl, "edits");
@@ -222,6 +252,7 @@ function SettingsDialogBody() {
         return;
       }
       setApiType(API_TYPES.OPENAI_SUBSCRIPTION);
+      setEditingProviderId("");
       setEditingLlmModelId("");
       setSubscriptionCredential({
         credentialId: message.profileId,
@@ -289,7 +320,9 @@ function SettingsDialogBody() {
       const nextLlmConfig = { ...DEFAULT_SETTINGS.llmConfig, ...rawLlmConfig };
       const normalizedLlmProfiles = normalizeLlmModelProfiles(rawLlmConfig);
       const normalizedImageProfiles = normalizeImageModelProfiles(rawLlmConfig);
-      setLlmModels(normalizedLlmProfiles.profiles);
+      const [supabaseConfig, policies] = await Promise.all([loadSupabaseConfig(), getReuseDomainPolicies()]);
+      setFormKey(prev => prev + 1);
+      setLlmModels(withProviderIds(normalizedLlmProfiles.profiles));
       setActiveLlmModelId(normalizedLlmProfiles.activeId);
       setKeywordSummaryUseCustomModel(nextLlmConfig.keywordSummaryUseCustomModel === true);
       setKeywordSummaryModelId(normalizedLlmProfiles.profiles.some(item => item.id === nextLlmConfig.keywordSummaryModelId)
@@ -316,6 +349,7 @@ function SettingsDialogBody() {
       setImageModelFormOpen(false);
       setEditingLlmModelId("");
       setEditingImageModelId("");
+      setEditingProviderId("");
       setSubscriptionAvailableModels([]);
       setSelectedSubscriptionModels([]);
       setSubscriptionCredential(null);
@@ -336,15 +370,12 @@ function SettingsDialogBody() {
         ...DEFAULT_WS_BRIDGE_STATUS,
         ...(res[WS_BRIDGE_STATUS_STORAGE_KEY] || {})
       });
-      const supabaseConfig = await loadSupabaseConfig();
       setSupabaseUrl(supabaseConfig.url);
       setSupabaseKey(supabaseConfig.key);
       setSupabaseBucket(supabaseConfig.bucket);
       setSupabaseBasePath(supabaseConfig.basePath);
 
-      const policies = await getReuseDomainPolicies();
       setReusePolicyCount(Object.keys(policies || {}).length);
-      setFormKey(prev => prev + 1);
     } finally {
       setLoading(false);
     }
@@ -506,24 +537,10 @@ function SettingsDialogBody() {
   }
 
   function handleToggleLlmModelForm() {
-    setLlmModelFormOpen(prev => {
-      const nextOpen = !prev;
-      setEditingLlmModelId("");
-      setSubscriptionAvailableModels([]);
-      setSelectedSubscriptionModels([]);
-      setSubscriptionCredential(null);
-      if (nextOpen) {
-        const activeProfile = llmModels.find(item => item.id === activeLlmModelId);
-        if (activeProfile) {
-          setApiType(normalizeApiType(activeProfile.apiType));
-          setBaseUrl(activeProfile.baseUrl || "");
-          setApiKey(activeProfile.apiKey || "");
-          setModel(activeProfile.model || "");
-          setNativeWebSearch(activeProfile.nativeWebSearch === true);
-        }
-      }
-      return nextOpen;
-    });
+    if (!llmModelFormOpen) return handleEditLlmModel(DEFAULT_LLM_MODEL_DRAFT);
+    setLlmModelFormOpen(false);
+    setEditingLlmModelId("");
+    setEditingProviderId("");
   }
 
   function handleToggleImageModelForm() {
@@ -545,13 +562,15 @@ function SettingsDialogBody() {
     });
   }
 
-  function handleEditLlmModel(profile) {
+  function handleEditLlmModel(profile, providerId = "") {
+    setEditingProviderId(providerId);
+    setProviderName(providerId ? profile.providerName || "" : "");
     setApiType(normalizeApiType(profile.apiType));
     setBaseUrl(profile.baseUrl || "");
     setApiKey(profile.apiKey || "");
     setModel(profile.model || "");
     setNativeWebSearch(profile.nativeWebSearch === true);
-    setEditingLlmModelId(profile.id);
+    setEditingLlmModelId(profile.id || "");
     setSubscriptionCredential(normalizeApiType(profile.apiType) === API_TYPES.OPENAI_SUBSCRIPTION ? {
       credentialId: profile.credentialId || profile.id,
       accountId: profile.accountId || "",
@@ -620,20 +639,38 @@ function SettingsDialogBody() {
       requiresApiKey: false
     }));
     const selectedModelIds = new Set(selected.map(item => item.id));
-    const retainedModels = llmModels.filter(item =>
-      item.apiType !== API_TYPES.OPENAI_SUBSCRIPTION ||
-      (item.credentialId || item.id) !== credentialId ||
-      selectedModelIds.has(item.model));
-    const nextModels = dedupeSubscriptionProfiles([...retainedModels, ...additions]);
-    const { llmConfig = {} } = await chrome.storage.local.get({ llmConfig: {} });
-    const nextActiveLlmModelId = nextModels.some(item => item.id === activeLlmModelId)
-      ? activeLlmModelId
-      : (nextModels.find(item => item.apiType === API_TYPES.OPENAI_SUBSCRIPTION && (item.credentialId || item.id) === credentialId)?.id || nextModels[0]?.id || "");
-    await chrome.storage.local.set({
-      llmConfig: normalizeStoredModelConfig({ ...llmConfig, llmModels: nextModels, activeLlmModelId: nextActiveLlmModelId })
-    });
-    setLlmModels(nextModels);
-    setActiveLlmModelId(nextActiveLlmModelId);
+    const listedModelIds = new Set(subscriptionAvailableModels.map(item => item.id));
+    function updateAccount(profiles, activeId) {
+      const retained = profiles.filter(item =>
+        item.apiType !== API_TYPES.OPENAI_SUBSCRIPTION ||
+        (item.credentialId || item.id) !== credentialId ||
+        !listedModelIds.has(item.model) || selectedModelIds.has(item.model));
+      const models = dedupeSubscriptionProfiles([...retained, ...additions]);
+      const fallback = models.find(item => item.apiType === API_TYPES.OPENAI_SUBSCRIPTION &&
+        (item.credentialId || item.id) === credentialId);
+      return {
+        llmModels: models,
+        activeLlmModelId: models.some(item => item.id === activeId) ? activeId : fallback?.id || models[0]?.id || ""
+      };
+    }
+    setSavingModels(true);
+    try {
+      const { llmConfig = {} } = await chrome.storage.local.get({ llmConfig: {} });
+      const stored = normalizeLlmModelProfiles(llmConfig);
+      await chrome.storage.local.set({
+        llmConfig: normalizeStoredModelConfig({ ...llmConfig, ...updateAccount(stored.profiles, stored.activeId) })
+      });
+      const draft = updateAccount(llmModels, activeLlmModelId);
+      setLlmModels(draft.llmModels);
+      setActiveLlmModelId(draft.activeLlmModelId);
+    } catch (error) {
+      toast.error(tr("保存模型失败", "Failed to save models") + " " + error.message);
+      return;
+    } finally {
+      setSavingModels(false);
+    }
+    setLlmModelFormOpen(false);
+    setEditingLlmModelId("");
     toast.success(tr(`已保存 ${selected.length} 个订阅模型`, `Saved ${selected.length} subscription models`));
   }
 
@@ -649,16 +686,8 @@ function SettingsDialogBody() {
     setImageFormKey(prev => prev + 1);
   }
 
-  async function handleAddLlmModel() {
-    const trimmedBaseUrl = String(baseUrl || "").trim();
-    const trimmedApiKey = String(apiKey || "").trim();
-    const trimmedModel = String(model || "").trim();
-    const normalizedType = normalizeApiType(apiType);
-    const subscription = normalizedType === API_TYPES.OPENAI_SUBSCRIPTION;
-    if (!subscription && (!trimmedModel || !trimmedBaseUrl || !trimmedApiKey)) {
-      toast.error(tr("API 地址、API Key 和模型不能为空", "API URL, API Key and model are required"));
-      return;
-    }
+  async function handleAddLlmModel(modelIds = [model.trim()]) {
+    const subscription = apiType === API_TYPES.OPENAI_SUBSCRIPTION;
     const profileId = editingLlmModelId || createModelProfileId("llm");
     const existingProfile = llmModels.find(item => item.id === editingLlmModelId);
     if (subscription && !subscriptionCredential?.credentialId && !existingProfile?.accountId) {
@@ -681,57 +710,61 @@ function SettingsDialogBody() {
       toast.error(tr("请从订阅模型列表中勾选要添加的模型", "Select the models to add from the subscription list"));
       return;
     }
-    const profile = {
-      id: profileId,
-      name: subscription ? (existingProfile?.name || "OpenAI Subscription") : trimmedModel,
-      apiType: normalizedType,
-      baseUrl: subscription ? "" : trimmedBaseUrl,
-      apiKey: subscription ? "" : trimmedApiKey,
-      model: trimmedModel,
-      nativeWebSearch: [API_TYPES.OPENAI_RESPONSES, API_TYPES.OPENAI_SUBSCRIPTION, API_TYPES.ANTHROPIC].includes(normalizedType) && nativeWebSearch,
-      ...(subscription ? {
-        credentialId: existingProfile.credentialId || existingProfile.id,
-        accountId: existingProfile.accountId || "",
-        email: existingProfile.email || "",
-        planType: existingProfile.planType || "",
-        requiresApiKey: false
-      } : {})
-    };
-    try {
-      const res = await chrome.storage.local.get({ llmConfig: DEFAULT_SETTINGS.llmConfig });
-      const rawStoredConfig = res.llmConfig || {};
-      const storedConfig = { ...DEFAULT_SETTINGS.llmConfig, ...rawStoredConfig };
-      const storedProfiles = normalizeLlmModelProfiles(rawStoredConfig);
-      const nextModels = dedupeSubscriptionProfiles(editingLlmModelId
-        ? storedProfiles.profiles.map(item => item.id === editingLlmModelId ? profile : item)
-        : [...storedProfiles.profiles, profile]);
-      const nextActiveLlmModelId = storedProfiles.activeId || profile.id;
-      const nextLlmConfig = normalizeStoredModelConfig({
-        ...storedConfig,
-        llmModels: nextModels,
-        activeLlmModelId: nextActiveLlmModelId
-      });
-      await chrome.storage.local.set({ llmConfig: nextLlmConfig });
-      if (existingProfile?.apiType === API_TYPES.OPENAI_SUBSCRIPTION && !subscription) {
-        const credentialStillUsed = nextLlmConfig.llmModels.some(item =>
-          item.apiType === API_TYPES.OPENAI_SUBSCRIPTION && item.credentialId === existingProfile.credentialId);
-        if (!credentialStillUsed) {
-          await chrome.runtime.sendMessage({
-            type: "openai_subscription_oauth",
-            action: "remove",
-            profileId: existingProfile.credentialId || existingProfile.id
-          });
-        }
-      }
-      setLlmModels(prev => dedupeSubscriptionProfiles(editingLlmModelId
-        ? prev.map(item => item.id === editingLlmModelId ? profile : item)
-        : [...prev, profile]));
-      if (!activeLlmModelId) setActiveLlmModelId(profile.id);
-      toast.success(editingLlmModelId ? tr("模型已修改", "Model updated") : tr("模型已添加", "Model added"));
-    } catch (error) {
-      toast.error(tr(`${editingLlmModelId ? tr("修改", "update") : tr("添加", "add")}模型失败: ${error?.message || String(error)}`, `Failed to ${editingLlmModelId ? tr("修改", "update") : tr("添加", "add")} model: ${error?.message || String(error)}`));
+    if (!connection.baseUrl || !connection.apiKey || (!editingProvider && !modelIds[0])) {
+      toast.error(tr("请填写 API 地址、API Key 和模型", "Enter the API URL, API key and model"));
       return;
     }
+    const provider = editingProvider || matchingProvider;
+    const shared = {
+      ...connection,
+      providerId: provider?.id || createModelProfileId("provider"),
+      providerName: provider?.name || providerName.trim() || providerLabel(connection.baseUrl) || "API"
+    };
+    if (editingProvider) {
+      shared.providerName = providerName.trim() || providerLabel(connection.baseUrl) || editingProvider.name;
+      if (matchingProvider && matchingProvider.id !== editingProvider.id) {
+        toast.error(tr("该连接已属于其他供应商", "Another provider already uses this connection"));
+        return;
+      }
+    }
+    setSavingModels(true);
+    try {
+      const { llmConfig = {} } = await chrome.storage.local.get({ llmConfig: {} });
+      const stored = withProviderIds(normalizeLlmModelProfiles(llmConfig).profiles);
+      const configured = new Set(stored.filter(item => item.id !== editingLlmModelId && sameConnection(item, connection))
+        .map(item => item.model));
+      const additions = editingProvider ? [] : modelIds.filter(id => !configured.has(id)).map((id, index) => ({
+        ...existingProfile,
+        ...shared,
+        id: index === 0 ? profileId : createModelProfileId("llm"),
+        name: existingProfile?.model === id ? existingProfile.name : id,
+        model: id,
+        nativeWebSearch: [API_TYPES.OPENAI_RESPONSES, API_TYPES.ANTHROPIC].includes(apiType) && nativeWebSearch
+      }));
+      if (!editingProvider && !additions.length) {
+        toast.error(tr("该供应商已添加所选模型", "Selected models already added"));
+        return;
+      }
+      const update = profiles => {
+        if (editingProvider) {
+          return profiles.map(item => item.providerId === editingProvider.id ? { ...item, ...shared } : item);
+        }
+        if (editingLlmModelId) return profiles.map(item => item.id === editingLlmModelId ? additions[0] : item);
+        return [...profiles, ...additions];
+      };
+      const nextLlmConfig = normalizeStoredModelConfig({ ...llmConfig, llmModels: update(stored) });
+      await chrome.storage.local.set({ llmConfig: nextLlmConfig });
+      setLlmModels(update(llmModels));
+      if (!activeLlmModelId) setActiveLlmModelId(additions[0]?.id || nextLlmConfig.activeLlmModelId);
+      toast.success(editingProvider || editingLlmModelId ? tr("修改已保存", "Changes saved")
+        : tr(`已添加 ${additions.length} 个模型`, `Added ${additions.length} models`));
+    } catch (error) {
+      toast.error(tr("保存模型失败", "Failed to save models") + " " + error.message);
+      return;
+    } finally {
+      setSavingModels(false);
+    }
+    setEditingProviderId("");
     setApiType(DEFAULT_LLM_MODEL_DRAFT.apiType);
     setBaseUrl("");
     setApiKey("");
@@ -743,17 +776,13 @@ function SettingsDialogBody() {
     setLlmFormKey(prev => prev + 1);
   }
 
-  function handleRemoveLlmModel(id) {
-    setLlmModels(prev => {
-      const next = prev.filter(item => item.id !== id);
-      if (activeLlmModelId === id) {
-        setActiveLlmModelId(next[0]?.id || "");
-      }
-      return next;
-    });
-    if (editingLlmModelId === id) {
-      setEditingLlmModelId("");
-      setLlmModelFormOpen(false);
+  function handleRemoveLlmModels(items) {
+    const removed = new Set(items.map(item => item.id));
+    const next = llmModels.filter(item => !removed.has(item.id));
+    setLlmModels(next);
+    if (removed.has(activeLlmModelId)) setActiveLlmModelId(next[0]?.id || "");
+    if (removed.has(editingLlmModelId) || editingProvider?.models.some(item => removed.has(item.id))) {
+      handleToggleLlmModelForm();
     }
   }
 
@@ -1003,10 +1032,10 @@ function SettingsDialogBody() {
                 <Select
                   size="sm"
                   label="关键词总结模型"
-                  items={llmModels.map(item => `${item.name} (${item.model})`)}
+                  items={llmModels.map(item => modelLabels.get(item.id))}
                   defaultIndex={Math.max(0, llmModels.findIndex(item => item.id === keywordSummaryModelId))}
                   onSelectedItemChange={(changes) => {
-                    const selected = llmModels.find(item => `${item.name} (${item.model})` === changes.selectedItem);
+                    const selected = llmModels.find(item => modelLabels.get(item.id) === changes.selectedItem);
                     if (selected) setKeywordSummaryModelId(selected.id);
                   }}
                 />
@@ -1148,10 +1177,10 @@ function SettingsDialogBody() {
                       <Select
                         size="sm"
                         label="OpenAI 宿主模型"
-                        items={builtinImageHostModels.map(item => `${item.name} (${item.model})`)}
+                        items={builtinImageHostModels.map(item => modelLabels.get(item.id))}
                         defaultIndex={Math.max(0, builtinImageHostModels.findIndex(item => item.id === imageSourceLlmModelId))}
                         onSelectedItemChange={(changes) => {
-                          const selected = builtinImageHostModels.find(item => `${item.name} (${item.model})` === changes.selectedItem);
+                          const selected = builtinImageHostModels.find(item => modelLabels.get(item.id) === changes.selectedItem);
                           setImageSourceLlmModelId(selected?.id || "");
                         }}
                       />
@@ -1241,88 +1270,85 @@ function SettingsDialogBody() {
           )}
         >
           <div className="settings-card-title">LLM 配置</div>
-          <div className="settings-model-badges" aria-label="已保存 LLM 模型">
-            {llmModels.length === 0 ? (
-              <span className="settings-model-empty">暂无模型</span>
-            ) : llmModels.map(item => (
-              <button
-                key={item.id}
-                type="button"
-                className={`settings-model-badge${item.id === activeLlmModelId ? " settings-model-badge-active" : ""}${item.id === editingLlmModelId ? " settings-model-badge-editing" : ""}`}
-                onClick={() => setActiveLlmModelId(item.id)}
-                title={`${item.name}\n${item.apiType}\n${item.baseUrl}`}
-              >
-                <span className="settings-model-badge-name">{item.name}</span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  className="settings-model-badge-remove"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleRemoveLlmModel(item.id);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleRemoveLlmModel(item.id);
-                  }}
-                  aria-label={tr(`删除 ${item.name}`, `Delete ${item.name}`)}
-                  title="删除"
-                >
-                  ×
-                </span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  className="settings-model-badge-edit"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    handleEditLlmModel(item);
-                  }}
-                  onKeyDown={(event) => {
-                    if (event.key !== "Enter" && event.key !== " ") return;
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleEditLlmModel(item);
-                  }}
-                  aria-label={tr(`编辑 ${item.name}`, `Edit ${item.name}`)}
-                  title="编辑"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
-                  </svg>
-                </span>
-              </button>
-            ))}
+          <div className="provider-list" aria-label="已保存 LLM 模型">
+            {!providers.length && <span className="settings-model-empty">暂无模型</span>}
+            {providers.map(group => {
+              const first = group.models[0];
+              const active = group.models.find(item => item.id === activeLlmModelId);
+              return (
+                <details key={group.id} open={!!active} className="provider-group">
+                  <summary>
+                    <strong>{group.label}</strong>
+                    <span>{group.models.length}</span>
+                    {active && <small>✓ {active.model}</small>}
+                  </summary>
+                  <div className="settings-model-badges">
+                    {group.models.map(item => (
+                      <div key={item.id}
+                        className={`settings-model-badge${item.id === activeLlmModelId ? " settings-model-badge-active" : ""}${item.id === editingLlmModelId ? " settings-model-badge-editing" : ""}`}>
+                        <button type="button" className="settings-model-badge-name" onClick={() => setActiveLlmModelId(item.id)}
+                          title={[item.name, item.apiType, item.baseUrl].join("\n")}>{item.model || item.name}</button>
+                        <button type="button" className="settings-model-badge-remove"
+                          onClick={() => handleRemoveLlmModels([item])}
+                          aria-label={tr(`删除 ${item.name}`, `Delete ${item.name}`)}>×</button>
+                        <button type="button" className="settings-model-badge-edit"
+                          onClick={() => handleEditLlmModel(item)}
+                          aria-label={tr(`编辑 ${item.name}`, `Edit ${item.name}`)}>
+                          <svg viewBox="0 0 24 24" aria-hidden="true">
+                            <path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z" />
+                          </svg>
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="provider-actions">
+                    {group.subscription ? (
+                      <button type="button" onClick={() => handleEditLlmModel(first)}>{tr("管理订阅", "Manage subscription")}</button>
+                    ) : (
+                      <>
+                        <button type="button" onClick={() => handleEditLlmModel({ ...first, id: "", model: "" })}>
+                          {tr("＋ 添加模型", "+ Add models")}
+                        </button>
+                        <button type="button" onClick={() => handleEditLlmModel({ ...first, id: "" }, group.id)}>
+                          {tr("编辑供应商", "Edit provider")}
+                        </button>
+                      </>
+                    )}
+                    <button type="button" className="provider-remove" onClick={() => {
+                      if (window.confirm(tr(`删除 ${group.label} 下的 ${group.models.length} 个模型？保存设置后生效。`,
+                        `Remove all ${group.models.length} models from ${group.label} when settings are saved?`))) {
+                        handleRemoveLlmModels(group.models);
+                      }
+                    }}>{tr("删除供应商", "Remove provider")}</button>
+                  </div>
+                </details>
+              );
+            })}
           </div>
           <Button
             className="settings-model-add-toggle bg-[var(--w-indigo)]"
             onPress={handleToggleLlmModelForm}
           >
-            {llmModelFormOpen ? (editingLlmModelId ? "取消编辑" : "收起添加模型") : "添加模型"}
+            {llmModelFormOpen ? (editingLlmModelId || editingProvider ? "取消编辑" : "收起添加模型") : "添加模型"}
           </Button>
           {llmModelFormOpen && (
-            <div key={`llm-form-${llmFormKey}`} className="settings-model-form">
-              <Select
+            <div ref={modelFormRef} key={`llm-form-${llmFormKey}`} className="settings-model-form">
+              {editingProvider && <strong className="text-sm">{tr(
+                `编辑 ${editingProvider.label} · 同时修改 ${editingProvider.models.length} 个模型`,
+                `Edit ${editingProvider.label} · Update ${editingProvider.models.length} models`
+              )}</strong>}
+              {(!editingLlmModelId || apiType !== API_TYPES.OPENAI_SUBSCRIPTION) && <Select
                 size="sm"
                 label="API 类型"
-                items={["OpenAI Chat Completions", "OpenAI Responses", "OpenAI Subscription", "Anthropic"]}
-                defaultIndex={apiType === API_TYPES.OPENAI_RESPONSES ? 1 : (apiType === API_TYPES.OPENAI_SUBSCRIPTION ? 2 : (apiType === API_TYPES.ANTHROPIC ? 3 : 0))}
-                onSelectedItemChange={(changes) => {
-                  const selected = changes.selectedItem;
-                  if (selected === "Anthropic") {
-                    setApiType(API_TYPES.ANTHROPIC);
-                  } else if (selected === "OpenAI Subscription") {
-                    setApiType(API_TYPES.OPENAI_SUBSCRIPTION);
-                    setNativeWebSearch(true);
-                  } else if (selected === "OpenAI Responses") {
-                    setApiType(API_TYPES.OPENAI_RESPONSES);
-                  } else {
-                    setApiType(API_TYPES.OPENAI_CHAT_COMPLETIONS);
-                  }
+                items={apiOptions.map(option => option.label)}
+                defaultIndex={apiOptions.findIndex(option => option.type === apiType)}
+                onSelectedItemChange={({ selectedItem }) => {
+                  const option = apiOptions.find(item => item.label === selectedItem);
+                  if (!option) return;
+                  setApiType(option.type);
+                  if (option.type === API_TYPES.OPENAI_SUBSCRIPTION) setNativeWebSearch(true);
                 }}
-              />
+              />}
               {apiType === API_TYPES.OPENAI_SUBSCRIPTION ? (
                 <div className="settings-api-url-hint">
                   使用 ChatGPT 订阅登录，API 地址由 OpenAI 固定提供，不需要填写 API Key。
@@ -1356,19 +1382,16 @@ function SettingsDialogBody() {
                   hidePasswordLabel="隐藏 API Key"
                 />
               </>)}
-              {apiType !== API_TYPES.OPENAI_SUBSCRIPTION && (
-                <Input
-                  label="模型"
-                  labelClassName="!text-sm !font-medium !text-gray-500"
-                  size="sm"
-                  defaultValue={model}
-                  onChange={setModel}
-                  placeholder={apiType === API_TYPES.ANTHROPIC
-                    ? "claude-sonnet-4-20250514"
-                    : (apiType === API_TYPES.OPENAI_RESPONSES ? "gpt-5-codex" : "deepseek-v4-flash")}
-                />
+              {apiType !== API_TYPES.OPENAI_SUBSCRIPTION && !editingLlmModelId && (
+                matchingProvider && !editingProvider
+                  ? <div className="settings-api-url-hint">{tr("供应商", "Provider")} · {matchingProvider.label}</div>
+                  : <Input size="sm" label={tr("供应商名称", "Provider name")} value={providerName}
+                      onChange={setProviderName} placeholder={providerLabel(baseUrl) || tr("根据地址自动识别", "From API URL")} />
               )}
-              {[API_TYPES.OPENAI_RESPONSES, API_TYPES.OPENAI_SUBSCRIPTION, API_TYPES.ANTHROPIC].includes(apiType) && (
+              {apiType !== API_TYPES.OPENAI_SUBSCRIPTION && editingLlmModelId && (
+                <Input size="sm" label="模型" defaultValue={model} onChange={setModel} />
+              )}
+              {!editingProvider && [API_TYPES.OPENAI_RESPONSES, API_TYPES.OPENAI_SUBSCRIPTION, API_TYPES.ANTHROPIC].includes(apiType) && (
                 <Checkbox isSelected={nativeWebSearch} onChange={setNativeWebSearch}>
                   <span className="text-sm">
                     {apiType === API_TYPES.ANTHROPIC
@@ -1390,6 +1413,12 @@ function SettingsDialogBody() {
               {apiType === API_TYPES.OPENAI_SUBSCRIPTION && (editingLlmModelId || subscriptionCredential?.credentialId) && subscriptionModelManagerOpen && (
                 <div className="settings-subscription-models">
                   <div className="settings-inline-section-title">可用订阅模型</div>
+                  {!subscriptionModelsLoading && subscriptionAvailableModels.length > 0 && (
+                    <Checkbox isSelected={subscriptionAvailableModels.every(item => selectedSubscriptionModels.includes(item.id))}
+                      onChange={checked => setSelectedSubscriptionModels(checked ? subscriptionAvailableModels.map(item => item.id) : [])}>
+                      <span className="text-sm">{tr("全选", "Select all")} · {selectedSubscriptionModels.length} / {subscriptionAvailableModels.length}</span>
+                    </Checkbox>
+                  )}
                   {subscriptionModelsLoading ? (
                     <div className="settings-api-url-hint">正在读取模型列表...</div>
                   ) : subscriptionAvailableModels.length === 0 ? (
@@ -1412,7 +1441,7 @@ function SettingsDialogBody() {
                     }}>
                       刷新列表
                     </Button>
-                    <Button className="settings-model-add-button bg-[var(--w-indigo)]" isDisabled={subscriptionModelsLoading} onPress={handleAddSelectedSubscriptionModels}>
+                    <Button className="settings-model-add-button bg-[var(--w-indigo)]" isDisabled={subscriptionModelsLoading || savingModels} onPress={handleAddSelectedSubscriptionModels}>
                       保存所选模型
                     </Button>
                   </div>
@@ -1444,11 +1473,13 @@ function SettingsDialogBody() {
                   重新登录
                 </Button>
               )}
-              {(apiType !== API_TYPES.OPENAI_SUBSCRIPTION || (!editingLlmModelId && !subscriptionCredential?.credentialId)) && (
-                <Button className="settings-model-add-button bg-[var(--w-indigo)]" isDisabled={openAiLoginPending} onPress={handleAddLlmModel}>
-                  {openAiLoginPending
-                    ? "等待登录..."
-                    : (apiType === API_TYPES.OPENAI_SUBSCRIPTION ? "登录 OpenAI" : (editingLlmModelId ? "保存修改" : "添加"))}
+              {apiType !== API_TYPES.OPENAI_SUBSCRIPTION && !editingLlmModelId && !editingProvider ? (
+                <ModelImport {...connection} model={model} onModel={setModel} onSave={handleAddLlmModel}
+                  saving={savingModels} existing={new Set(matchingProvider?.models.map(item => item.model))} />
+              ) : (apiType !== API_TYPES.OPENAI_SUBSCRIPTION || (!editingLlmModelId && !subscriptionCredential?.credentialId)) && (
+                <Button className="settings-model-add-button bg-[var(--w-indigo)]" isDisabled={openAiLoginPending || savingModels}
+                  onPress={() => handleAddLlmModel()}>
+                  {openAiLoginPending ? "等待登录..." : apiType === API_TYPES.OPENAI_SUBSCRIPTION ? "登录 OpenAI" : "保存修改"}
                 </Button>
               )}
             </div>
@@ -1610,12 +1641,12 @@ function SettingsDialogBody() {
                 <label className="settings-form-label" htmlFor="subagent-template-model">模型（留空使用当前模型）</label>
                 <Select
                   size="sm"
-                  items={["使用当前上下文模型", ...llmModels.map(profile => `${profile.name} (${profile.model})`)]}
+                  items={["使用当前上下文模型", ...llmModels.map(profile => modelLabels.get(profile.id))]}
                   defaultIndex={Math.max(0, subagentTemplateDraft.modelProfileId
                     ? llmModels.findIndex(profile => profile.id === subagentTemplateDraft.modelProfileId) + 1
                     : 0)}
                   onSelectedItemChange={changes => {
-                    const selected = llmModels.find(profile => `${profile.name} (${profile.model})` === changes.selectedItem);
+                    const selected = llmModels.find(profile => modelLabels.get(profile.id) === changes.selectedItem);
                     setSubagentTemplateDraft(current => ({ ...current, modelProfileId: selected?.id || "" }));
                   }}
                 />
