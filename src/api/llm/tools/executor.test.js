@@ -629,7 +629,28 @@ describe("built-in tool execution", () => {
     })).resolves.toMatchObject({ content: "one\nchanged\ninserted\nthree", lineCount: 4, revision: 2 });
   });
 
+  it("refuses to create a WebIDE project while the Linux sandbox is disabled", async () => {
+    const result = await executeTool("webide_project", { template: "react" });
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("Linux sandbox") });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
+  });
+
+  it("reads the WebIDE dev server status without opening a tab", async () => {
+    const sessionData = {};
+    chrome.storage.session = {
+      get: async key => (key in sessionData ? { [key]: sessionData[key] } : {}),
+      set: async items => Object.assign(sessionData, items)
+    };
+    await chrome.storage.session.set({ "webide-status:ide_x": { status: "error", message: "boom", port: null, log: "vite error", updatedAt: Date.now() } });
+    await expect(executeTool("webide_project", { action: "status", projectId: "ide_x" })).resolves.toMatchObject({ success: true, open: true, status: "error", log: "vite error" });
+    await expect(executeTool("webide_project", { action: "status", projectId: "ide_none" })).resolves.toMatchObject({ success: true, open: false, status: "not_open" });
+    await expect(executeTool("webide_project", { action: "status" })).resolves.toMatchObject({ success: false });
+    expect(chrome.tabs.create).not.toHaveBeenCalled();
+  });
+
   it("creates a multi-file React WebIDE project", async () => {
+    await chrome.storage.local.set({ sandboxSettings: { enabled: true } });
     const result = await executeTool("webide_project", { template: "react", name: "Tool WebIDE" });
 
     expect(chrome.tabs.create).toHaveBeenCalledWith({

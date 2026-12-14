@@ -3,10 +3,11 @@ import { expect, it, vi } from 'vitest';
 import { isPagesSender, pagesLaunchUrl, PAGES_PREVIEW_URL } from './pagesProtocol';
 import { attachPagesPreview, streamHttp } from './pagesHost';
 
-it('restricts external connections to top-level preview documents', () => {
+it('restricts external connections to preview documents', () => {
   expect(isPagesSender({ url: PAGES_PREVIEW_URL + 'vm/test', frameId: 0 })).toBe(true);
   for (const url of ['https://evil.example/', 'https://sunwu51.github.io/TabPilot/preview-evil/', 'http://sunwu51.github.io/TabPilot/preview/']) expect(isPagesSender({ url, frameId: 0 })).toBe(false);
-  expect(isPagesSender({ url: PAGES_PREVIEW_URL, frameId: 1 })).toBe(false);
+  // Embedded previews (the WebIDE page) connect from a child frame.
+  expect(isPagesSender({ url: PAGES_PREVIEW_URL, frameId: 1 })).toBe(true);
   const link = new URL(pagesLaunchUrl('extension', { id: 'id', token: 'secret' }, 8080, '/a?x=1'));
   expect(link.search).toBe('?v=6');
   expect(new URLSearchParams(link.hash.slice(1)).get('path')).toBe('/a?x=1');

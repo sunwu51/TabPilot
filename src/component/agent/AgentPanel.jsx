@@ -2685,7 +2685,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       `Important rules:\n` +
       `- Do not assume you already know the current browser state. Tabs and windows can change at any time.\n` +
       `- If the user asks about open tabs, browser context, which page they are on, or any page-related question where the target tab is unclear, first use exec to call tools.tab_list({}) and/or tools.tab_get_active({}) to refresh context.\n` +
-      `- For built-in tab groups, windows, page interaction, downloads, history, automation, storage, scheduling, images, or Postdog capabilities, use exec and discover unfamiliar built-ins through tools.listDomains/listTools/describeTool. The storage domain contains html_playground for temporary HTML pages and visual reports, webide_project for multi-file React or Vanilla JavaScript applications with npm dependencies, plus VFS and stash tools. Whenever writing playground or WebIDE source files, use readable multi-line HTML, CSS, and JavaScript with normal indentation; never minify or collapse source into one line.\n` +
+      `- For built-in tab groups, windows, page interaction, downloads, history, automation, storage, scheduling, images, or Postdog capabilities, use exec and discover unfamiliar built-ins through tools.listDomains/listTools/describeTool. The storage domain contains html_playground for temporary HTML pages and visual reports, webide_project for multi-file React or Vanilla JavaScript applications with npm dependencies (a Vite dev server in the Linux sandbox; available only while the sandbox is enabled), plus VFS and stash tools. Whenever writing playground or WebIDE source files, use readable multi-line HTML, CSS, and JavaScript with normal indentation; never minify or collapse source into one line.\n` +
       `- In exec code, never write unbounded loops such as while (true) or for (;;), and avoid recursion unless its termination is clearly bounded, because synchronous infinite execution cannot be interrupted.\n` +
       `- For page interaction, use tab_snapshot first and pass its @snapshotId#ref selector to DOM tools for clicking, filling, styling, or locating an element. Refresh the snapshot after navigation or stale_snapshot. Use highlighting when it would help the user visually locate the element.\n` +
       `- tab_list returns the currently open tabs with id, url, title, and capturedAt timing fields.\n` +
@@ -3430,7 +3430,10 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const activeToolNames = getActiveToolNamesForSession(targetSessionId, config);
+    // WebIDE projects run on a Vite dev server in the Linux sandbox, so hide the tool without it.
+    const sandboxDisabledExcluded = await isSandboxEnabled() ? [] : ["webide_project"];
     const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_job", "skill_load", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
+    const excludedForRun = [...sandboxDisabledExcluded, ...unattendedExcluded];
     const runMcpTools = scheduledRunId && scheduledJobRef.current?.allowDangerousTools !== true ? combinedMcpTools.filter(tool => !tool._dangerous) : combinedMcpTools;
     const agentHooks = await loadAgentHooks();
     const abort = streamChat({ ...config, ...(requestData.request || {}) }, requestMessages, {
@@ -3661,7 +3664,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 imageToolsEnabled: config.imageToolsEnabled === true,
                 postdogToolsEnabled: config.postdogToolsEnabled === true,
                 mcpTools: runMcpTools,
-                excludeToolNames: unattendedExcluded,
+                excludeToolNames: excludedForRun,
                 transformToolResult: async ({ result: nestedResult }) => {
                   const transformed = replaceBase64ImageDataUrlsWithRefs(
                     nestedResult,
@@ -3723,7 +3726,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 sessionId: targetSessionId,
                 subagentId: tc.id || `subagent_${Date.now()}`,
                 mcpTools: templateMcpTools,
-                excludeToolNames: scheduledRunId ? ["create_subagent", ...unattendedExcluded] : undefined,
+                excludeToolNames: scheduledRunId ? ["create_subagent", ...excludedForRun] : undefined,
                 templatePrompt: template?.systemPrompt || "",
                 allowedBuiltinDomains: template?.allowedBuiltinDomains || [],
                 restrictBuiltinDomains: !!template,
@@ -3764,7 +3767,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                       allowedBuiltinDomains: template?.allowedBuiltinDomains || [],
                       restrictBuiltinDomains: !!template,
                       mcpTools: templateMcpTools,
-                      excludeToolNames: unattendedExcluded,
+                      excludeToolNames: excludedForRun,
                       transformToolResult: async ({ result: codeResult }) => {
                         const transformed = replaceBase64ImageDataUrlsWithRefs(
                           codeResult,
@@ -3908,7 +3911,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
         completion?.reject(err);
       }
     }, runMcpTools, {
-      excludeToolNames: unattendedExcluded,
+      excludeToolNames: excludedForRun,
       sessionId: targetSessionId,
       supportsImageInput: config.supportsImageInput === true,
       supportsToolImageInput: config.supportsToolImageInput === true,

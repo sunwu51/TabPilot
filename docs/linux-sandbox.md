@@ -54,4 +54,16 @@ Skills 不再通过 skill-bridge MCP 服务提供，而是直接放在沙盒的 
 - **未启用沙盒**：Skills 面板提示先启用 Linux 沙盒；系统提示词不包含 skill，斜杠命令也不列出 skill。
 - 旧版 skill-bridge 的索引会在升级后被忽略，需要的 skill 重新安装到沙盒里。恢复出厂会同时清空沙盒中的 skills，下次扫描索引随之清空。
 
+### WebIDE 运行在沙盒中
+
+WebIDE 项目一律运行在 Linux 沙盒里，由真正的 Vite 开发服务器提供预览（不再有浏览器内 esm.sh 编译的方式）。必须先在设置中启用沙盒：未启用时 `webide_project` 工具不会提供给助手，直接调用会返回错误。老项目不需要迁移：VFS 里的文件原样保留，打开时会按 VFS 全量同步到沙盒；项目元数据里旧的 `runtime` 字段会被忽略。
+
+- **自动启动**：打开沙盒模式的项目时，host 页会检查沙盒（没启动就先启动），并结束上一次页面留下的开发服务器。然后把 VFS 中的全部文件同步进沙盒，再启动开发服务器。关闭 WebIDE 标签页时会结束服务器。
+- **工具链**：第一次使用时会自动安装 Node.js（Alpine 用 `apk add nodejs npm`，Debian 用 `apt-get install -y nodejs npm`），并在 `/opt/tabpilot-webide/toolchain` 安装固定版本的 `vite@5.4.21`、`@vitejs/plugin-react@4.3.4` 和 `@vitejs/plugin-vue@5.2.1`（Vite 5.4 仍支持 Debian 自带的 Node 18）。这一步需要沙盒联网。装好后保存在持久磁盘上，所有项目共用；dev 脚本或工具链版本变化时会重新安装。
+- **文件以 VFS 为准**：项目在沙盒中的位置是 `/root/webide/<项目 ID>/`。每次启动或点击“重新同步并重启”都会做一次完整同步：写回 VFS 中的所有文件，并删除 VFS 里已经不存在的托管文件（清单记录在 `.tabpilot-files.json`，`node_modules` 不受影响）。沙盒里的文件被误删或改坏后，重新打开项目或点一下重启就能恢复。编辑器保存后，只把有变化的文件同步过去，由 Vite 热更新；如果 `package.json` 变了，就重启服务器，依赖变化时先执行 `npm install`。data URL 形式的图片和字体会还原成二进制文件。`index.html` 里没有入口脚本时，会自动加上 `<script type="module" src="/<entry>">`。
+- **项目配置**：项目自己的 `vite.config.*` 和 `public/` 目录都能正常使用。没有 vite.config 时，依赖里有 react 会自动启用 `@vitejs/plugin-react`，有 vue 会自动启用 `@vitejs/plugin-vue`（支持 `.vue` 单文件组件）。项目的 vite.config 可以直接 import `vite`、`@vitejs/plugin-react` 和 `@vitejs/plugin-vue`，它们会被链接到共用的工具链。服务器固定监听 `0.0.0.0`，端口由项目 ID 决定（5200–5899）；端口被占用时会自动换一个。
+- **分享**：工具栏的“分享”在沙盒中对项目执行 `vite build`（`base: "./"`，资源内联为 data URL），把脚本和样式内联成单个 HTML，分块读回后生成 HtmlPlayground 公开快照链接。为了避免在模拟 CPU 上花几分钟打包 react-dom 这类依赖，`package.json` 的 `dependencies` 里的包不会打进文件，而是通过 import map 指向 `esm.sh`（react、react-dom、vue 保持同一份，其他包带 `?external=` 指向项目用到的这些框架），只打包项目自己的代码和包里的 CSS；因此分享出去的页面需要联网，`git:`、`file:` 等非版本号的依赖仍会被打包。分享前会先把最新的编辑同步进沙盒，不依赖开发服务器是否在运行；状态横幅会显示各步耗时。
+- **预览**：预览不放在 WebIDE 页面里，而是通过面板中的“在新标签页打开预览”按钮打开 `sunwu51.github.io` 上的 pages-preview 地址。这个地址是普通来源，所以 localStorage、IndexedDB、Service Worker 和 Vite HMR 的 WebSocket 都能用。面板会显示服务器状态、预览地址和最近的输出日志。
+- **限制**：沙盒的后台任务最长运行 1 小时。到时间后会自动重启服务器（最多 3 次），预览标签页需要刷新。服务器意外退出后不会自动重启，要手动点击“重新同步并重启”。安装依赖和运行 Vite 比较吃内存，建议把沙盒内存设为 1024 MiB 以上。
+
 检查清单：运行 `uname -a`，从 Agent 写入和读回文件；关机并重启浏览器后再次读取；关闭 Webshell 后检查命令结果；在测试磁盘上确认恢复出厂后旧文件消失。发布前需要确认 Chrome Web Store 对来宾联网安装软件与 Agent 执行命令的政策适用性，以及内核和 Alpine 组件的许可及对应源码分发要求。构建产物包含 unkernel 的许可证、第三方声明及来源信息。
