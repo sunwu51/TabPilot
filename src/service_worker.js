@@ -90,6 +90,7 @@ import {
     VFS_CLEANUP_ALARM_NAME,
     VFS_CLEANUP_PERIOD_MINUTES
 } from "./utils/chromeStorageVfs";
+import { cleanupOrphanedPlaygroundLocalStorage } from "./utils/playgroundProjects";
 
 const REUSE_PROMPT_TIMEOUT_MS = 30000;
 const AGENT_PANEL_PORT_NAME = "agent-panel-session-lock";
@@ -1515,6 +1516,8 @@ if (chrome.alarms) {
         if (alarm.name === VFS_CLEANUP_ALARM_NAME) {
             try {
                 await chromeStorageVfs.cleanupExpiredFiles();
+                // Preview localStorage has no expiry of its own; drop it once its project is gone.
+                await cleanupOrphanedPlaygroundLocalStorage();
             } catch (error) {
                 console.warn("[vfs] expired file cleanup failed:", error?.message || error);
             }

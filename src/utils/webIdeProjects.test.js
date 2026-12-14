@@ -4,7 +4,7 @@ import {
   createWebIdeProject,
   getWebIdeFilePath,
   getWebIdeProject,
-  requireWebIdeProject
+  requireWebIdeProject,
 } from "./webIdeProjects";
 
 describe("WebIDE projects", () => {

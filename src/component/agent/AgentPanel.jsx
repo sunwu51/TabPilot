@@ -115,6 +115,7 @@ import {
   derivePlanStatus
 } from "./panel/utils/sessionPlans";
 import { buildStreamingToolArgsState } from "./panel/utils/streamingArgs";
+import { createLatestFrameScheduler } from "./panel/utils/latestFrameScheduler";
 import {
   buildContextUsage,
   getLatestContextUsageFromMessages,
@@ -2684,7 +2685,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       `Important rules:\n` +
       `- Do not assume you already know the current browser state. Tabs and windows can change at any time.\n` +
       `- If the user asks about open tabs, browser context, which page they are on, or any page-related question where the target tab is unclear, first use exec to call tools.tab_list({}) and/or tools.tab_get_active({}) to refresh context.\n` +
-      `- For built-in tab groups, windows, page interaction, downloads, history, automation, storage, scheduling, images, or Postdog capabilities, use exec and discover unfamiliar built-ins through tools.listDomains/listTools/describeTool. The storage domain contains html_playground for temporary HTML pages and visual reports, webide_project for multi-file React or Vanilla JavaScript applications with npm dependencies, plus VFS and stash tools. Whenever writing playground or WebIDE source files, use readable multi-line HTML, CSS, and JavaScript with normal indentation; never minify or collapse source into one line.\n` +
+      `- For built-in tab groups, windows, page interaction, downloads, history, automation, storage, scheduling, images, or Postdog capabilities, use exec and discover unfamiliar built-ins through tools.listDomains/listTools/describeTool. The storage domain contains html_playground for temporary HTML pages and visual reports, webide_project for multi-file React or Vanilla JavaScript applications with npm dependencies (a Vite dev server in the Linux sandbox; available only while the sandbox is enabled), plus VFS and stash tools. Whenever writing playground or WebIDE source files, use readable multi-line HTML, CSS, and JavaScript with normal indentation; never minify or collapse source into one line.\n` +
       `- In exec code, never write unbounded loops such as while (true) or for (;;), and avoid recursion unless its termination is clearly bounded, because synchronous infinite execution cannot be interrupted.\n` +
       `- For page interaction, use tab_snapshot first and pass its @snapshotId#ref selector to DOM tools for clicking, filling, styling, or locating an element. Refresh the snapshot after navigation or stale_snapshot. Use highlighting when it would help the user visually locate the element.\n` +
       `- tab_list returns the currently open tabs with id, url, title, and capturedAt timing fields.\n` +
@@ -3395,6 +3396,25 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     let streamedContent = "";
     let streamedThinking = "";
     let streamedToolArgs = null;
+    // Tool-arg deltas are very frequent, and each event.arguments carries the full accumulated args.
+    // Keep only the latest event and parse + setState once per frame, so queued updates
+    // don't pile up holding large strings (#97).
+    const toolArgsScheduler = createLatestFrameScheduler(event => {
+      if (!isCurrentRun(targetSessionId, runId)) return;
+      const next = buildStreamingToolArgsState(event);
+      if (!next) return;
+      if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
+        streamedToolArgs = null;
+        sessionStreamingToolArgsRef.current.delete(targetSessionId);
+        if (activeSessionIdRef.current === targetSessionId) setStreamingToolArgs(null);
+        return;
+      }
+      streamedToolArgs = next;
+      sessionStreamingToolArgsRef.current.set(targetSessionId, streamedToolArgs);
+      if (activeSessionIdRef.current === targetSessionId) {
+        setStreamingToolArgs(streamedToolArgs);
+      }
+    });
 
     setSessionMessages(targetSessionId, conversationMessages);
     void autoSave(targetSessionId, conversationMessages);
@@ -3410,7 +3430,10 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const activeToolNames = getActiveToolNamesForSession(targetSessionId, config);
+    // WebIDE projects run on a Vite dev server in the Linux sandbox, so hide the tool without it.
+    const sandboxDisabledExcluded = await isSandboxEnabled() ? [] : ["webide_project"];
     const unattendedExcluded = scheduledRunId ? ["request_user_input", "plan_create_for_session", "schedule_agent", "sandbox_exec", "sandbox_job", "skill_load", "sandbox_read_file", "sandbox_write_file", ...(scheduledJobRef.current?.allowDangerousTools === true ? [] : ["eval_js"])] : [];
+    const excludedForRun = [...sandboxDisabledExcluded, ...unattendedExcluded];
     const runMcpTools = scheduledRunId && scheduledJobRef.current?.allowDangerousTools !== true ? combinedMcpTools.filter(tool => !tool._dangerous) : combinedMcpTools;
     const agentHooks = await loadAgentHooks();
     const abort = streamChat({ ...config, ...(requestData.request || {}) }, requestMessages, {
@@ -3432,22 +3455,11 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
       onToolArgsDelta: (event) => {
         if (!isCurrentRun(targetSessionId, runId)) return;
-        const next = buildStreamingToolArgsState(event);
-        if (!next) return;
-        if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
-          streamedToolArgs = null;
-          sessionStreamingToolArgsRef.current.delete(targetSessionId);
-          if (activeSessionIdRef.current === targetSessionId) setStreamingToolArgs(null);
-          return;
-        }
-        streamedToolArgs = next;
-        sessionStreamingToolArgsRef.current.set(targetSessionId, streamedToolArgs);
-        if (activeSessionIdRef.current === targetSessionId) {
-          setStreamingToolArgs(streamedToolArgs);
-        }
+        toolArgsScheduler.push(event);
       },
 
       onToolArgsDone: () => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         streamedToolArgs = null;
         sessionStreamingToolArgsRef.current.delete(targetSessionId);
@@ -3474,6 +3486,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onRetry: ({ nextAttempt, maxAttempts, error }) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         streamedContent = "";
         streamedThinking = "";
@@ -3491,6 +3504,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onDone: async (msg) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         const streamedSearches = (sessionStreamingWebSearchesRef.current.get(targetSessionId) || [])
           .map(item => item.action || item)
@@ -3650,7 +3664,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 imageToolsEnabled: config.imageToolsEnabled === true,
                 postdogToolsEnabled: config.postdogToolsEnabled === true,
                 mcpTools: runMcpTools,
-                excludeToolNames: unattendedExcluded,
+                excludeToolNames: excludedForRun,
                 transformToolResult: async ({ result: nestedResult }) => {
                   const transformed = replaceBase64ImageDataUrlsWithRefs(
                     nestedResult,
@@ -3693,6 +3707,15 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 ));
                 setSessionMessages(targetSessionId, updatedMsgs);
               };
+              const subagentToolArgsScheduler = createLatestFrameScheduler(event => {
+                if (!isCurrentRun(targetSessionId, runId)) return;
+                const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
+                if (!pending) return;
+                const next = buildStreamingToolArgsState(event);
+                if (!next || next.name !== "exec") return;
+                const visibleToolArgs = next.preview.length < STREAMING_BUBBLE_MIN_CHARS ? null : next;
+                updateSubagentCard(pending._subagentRuns || [], pending._subagentMessage, visibleToolArgs);
+              });
               const subagentHookOutcome = await runAroundHooks({
                 event: "subagent.run",
                 context: { eventBase: "subagent.run", session: { id: targetSessionId }, run: { id: tc.id || `subagent_${Date.now()}`, parentId: runId, kind: "subagent" }, data: { input: templateRunArgs } },
@@ -3703,7 +3726,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 sessionId: targetSessionId,
                 subagentId: tc.id || `subagent_${Date.now()}`,
                 mcpTools: templateMcpTools,
-                excludeToolNames: scheduledRunId ? ["create_subagent", ...unattendedExcluded] : undefined,
+                excludeToolNames: scheduledRunId ? ["create_subagent", ...excludedForRun] : undefined,
                 templatePrompt: template?.systemPrompt || "",
                 allowedBuiltinDomains: template?.allowedBuiltinDomains || [],
                 restrictBuiltinDomains: !!template,
@@ -3725,18 +3748,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                   const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
                   updateSubagentCard(pending?._subagentRuns || [], message, pending?._subagentToolArgs);
                 },
-                onToolArgsDelta: event => {
-                  const next = buildStreamingToolArgsState(event);
-                  if (!next || next.name !== "exec") return;
-                  if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
-                    const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
-                    updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, null);
-                    return;
-                  }
-                  const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
-                  updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, next);
-                },
+                onToolArgsDelta: event => subagentToolArgsScheduler.push(event),
                 onToolArgsDone: () => {
+                  subagentToolArgsScheduler.cancel();
                   const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
                   updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, null);
                 },
@@ -3753,7 +3767,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                       allowedBuiltinDomains: template?.allowedBuiltinDomains || [],
                       restrictBuiltinDomains: !!template,
                       mcpTools: templateMcpTools,
-                      excludeToolNames: unattendedExcluded,
+                      excludeToolNames: excludedForRun,
                       transformToolResult: async ({ result: codeResult }) => {
                         const transformed = replaceBase64ImageDataUrlsWithRefs(
                           codeResult,
@@ -3792,6 +3806,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 }
                 })
               });
+              subagentToolArgsScheduler.cancel();
               const subagentResult = subagentHookOutcome.result || { success: false, error: subagentHookOutcome.reason };
               tc._subagentRuns = subagentResult.steps || [];
               result = {
@@ -3875,6 +3890,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onError: (err) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         if (activeSessionIdRef.current === targetSessionId) {
           setStreamingContent(null);
@@ -3895,7 +3911,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
         completion?.reject(err);
       }
     }, runMcpTools, {
-      excludeToolNames: unattendedExcluded,
+      excludeToolNames: excludedForRun,
       sessionId: targetSessionId,
       supportsImageInput: config.supportsImageInput === true,
       supportsToolImageInput: config.supportsToolImageInput === true,

@@ -1,6 +1,4 @@
-import { normalizeWebIdePath } from "./utils/webIdeRuntime";
-import { buildWebIdePreview, buildWebIdeShareUrl } from "./utils/webIdeShare";
-import { createShortLink } from "./utils/shortLink";
+import { normalizeWebIdePath } from "./utils/webIdePaths";
 import { javascript } from "@codemirror/lang-javascript";
 import { css } from "@codemirror/lang-css";
 import { html } from "@codemirror/lang-html";
@@ -22,25 +20,54 @@ let files = {};
 let dirtyPaths = new Set();
 const pendingOperations = new Map();
 let operationId = 1;
-let buildTimer = null;
 let saveTimer = null;
-const BUILD_IDLE_DELAY_MS = 900;
+let shareRequestId = 1;
+const pendingShares = new Map();
+const shareProgress = new Map();
+
+// "syncMs 1200, buildMs 30000" -> "同步 1.2s、构建 30s"; shown after a share so slow steps are visible.
+function describeShareTimings(timings = {}) {
+  const labels = [["syncMs", "同步"], ["prepareMs", "准备"], ["loadViteMs", "加载 Vite"], ["buildMs", "构建"], ["inlineMs", "内联"], ["execMs", "沙盒总耗时"], ["downloadMs", "读回"], ["linkMs", "生成链接"]];
+  return labels.filter(([key]) => Number.isFinite(timings[key])).map(([key, label]) => `${label} ${(timings[key] / 1000).toFixed(1)}s`).join("，");
+}
 
 const shell = element("div", "webide-shell");
 const toolbar = element("header", "webide-toolbar");
 const title = element("div", "webide-title", "WebIDE");
 const templateLabel = element("span", "webide-template", "");
-const buildButton = element("button", "webide-command", "Build");
-buildButton.type = "button";
 const shareButton = element("button", "webide-command", "分享");
 shareButton.type = "button";
 shareButton.disabled = true;
-shareButton.title = "复制当前项目预览的公开分享链接（快照，npm 依赖需联网加载）";
+shareButton.title = "在沙盒中构建当前项目，并生成公开分享链接（快照，单个 HTML 文件）";
+// Share feedback sits right under the toolbar, next to the button that was clicked.
+const shareBanner = element("div", "webide-share-banner");
+shareBanner.hidden = true;
+const shareMessage = element("div", "webide-share-message", "");
+const shareDetail = element("div", "webide-share-detail", "");
 const shareLink = document.createElement("input");
 shareLink.className = "webide-share-link";
 shareLink.readOnly = true;
 shareLink.hidden = true;
 shareLink.setAttribute("aria-label", "项目分享链接，可手动复制");
+const copyButton = element("button", "webide-command", "复制");
+copyButton.type = "button";
+copyButton.title = "复制链接";
+copyButton.setAttribute("aria-label", "复制链接");
+copyButton.hidden = true;
+const closeBanner = element("button", "webide-icon-button", "×");
+closeBanner.type = "button";
+closeBanner.title = "关闭";
+closeBanner.setAttribute("aria-label", "关闭");
+const shareText = element("div", "webide-share-text");
+shareText.append(shareMessage, shareDetail);
+shareBanner.append(shareText, shareLink, copyButton, closeBanner);
+
+function showShareBanner(kind, message, detail = "") {
+  shareBanner.hidden = false;
+  shareBanner.dataset.kind = kind;
+  shareMessage.textContent = message;
+  shareDetail.textContent = detail;
+}
 const workspace = element("div", "webide-workspace");
 const sidebar = element("aside", "webide-sidebar");
 const sidebarHeader = element("div", "webide-sidebar-header");
@@ -61,24 +88,17 @@ let suppressEditorChanges = false;
 let compositionActive = false;
 const errors = element("div", "webide-errors");
 errors.hidden = true;
-const previewPane = element("section", "webide-preview-pane");
-const previewHeader = element("div", "webide-preview-header", "Preview");
-const preview = document.createElement("iframe");
-preview.className = "webide-preview";
-preview.title = "WebIDE preview";
-preview.setAttribute("sandbox", "allow-downloads allow-forms allow-modals allow-popups allow-presentation allow-scripts");
 const statusbar = element("footer", "webide-statusbar");
 const statusText = element("span", "", "Waiting for project");
 const fileStatus = element("span", "", "");
 
-toolbar.append(title, templateLabel, buildButton, shareButton);
+toolbar.append(title, templateLabel, shareButton);
 sidebarHeader.append(filesLabel, addFileButton);
 sidebar.append(sidebarHeader, fileList);
 editorPane.append(tabs, editor, errors);
-previewPane.append(previewHeader, preview);
-workspace.append(sidebar, editorPane, previewPane);
-statusbar.append(statusText, shareLink, fileStatus);
-shell.append(toolbar, workspace, statusbar);
+workspace.append(sidebar, editorPane);
+statusbar.append(statusText, fileStatus);
+shell.append(toolbar, shareBanner, workspace, statusbar);
 root.append(shell);
 
 function element(tag, className, text) {
@@ -126,7 +146,6 @@ function createEditor() {
           dirtyPaths.add(activePath);
           if (compositionActive || update.view.composing) return;
           scheduleSave();
-          scheduleBuild();
         })
       ]
     }),
@@ -139,81 +158,82 @@ function createEditor() {
     compositionActive = false;
     if (!activePath) return;
     scheduleSave();
-    scheduleBuild();
   });
 }
 
-function formatBuildError(error) {
-  if (Array.isArray(error?.errors) && error.errors.length) {
-    return error.errors.map(item => {
-      const location = item.location ? `${item.location.file || ""}:${item.location.line}:${item.location.column}` : "build";
-      return `${location} ${item.text}`;
-    }).join("\n");
-  }
-  return error?.message || String(error);
+const SANDBOX_STATUS_LABELS = { idle: "未启动", starting: "启动中", running: "运行中", stopped: "已停止", error: "出错" };
+
+// The preview itself lives in the host page; the editor only mirrors the status.
+function renderSandboxState(state = {}) {
+  const status = state.status || "idle";
+  statusText.textContent = `沙盒：${SANDBOX_STATUS_LABELS[status] || status}`;
 }
 
-async function buildProject() {
-  if (!project) return;
-  statusText.textContent = "Building...";
-  errors.hidden = true;
+function copyShareLink() {
+  shareLink.focus();
+  shareLink.select();
   try {
-    preview.srcdoc = await buildWebIdePreview({ files: { ...files }, entry: project.entry });
-    statusText.textContent = `Built ${new Date().toLocaleTimeString()}`;
-  } catch (error) {
-    const message = formatBuildError(error);
-    errors.textContent = message;
-    errors.hidden = false;
-    statusText.textContent = "Build failed";
+    return document.execCommand("copy");
+  } catch {
+    return false;
   }
 }
 
+// Ask the host page to build a single-file snapshot in the sandbox and publish it.
 async function shareProject() {
   if (!project || shareButton.disabled) return;
-  // Capture current editor contents before awaiting compilation or the short-link service.
-  const snapshot = { files: { ...files }, entry: project.entry };
   shareButton.disabled = true;
   shareButton.textContent = "生成中…";
   shareLink.hidden = true;
+  copyButton.hidden = true;
   errors.hidden = true;
-  statusText.textContent = "正在生成分享快照…";
+  const requestId = shareRequestId++;
+  const startedAt = Date.now();
+  let stage = "正在准备分享";
+  const showProgress = () => {
+    showShareBanner("progress", `${stage}…（已用 ${Math.round((Date.now() - startedAt) / 1000)}s）`, "可以继续编辑，生成完成后这里会显示链接。");
+  };
+  showProgress();
+  shareProgress.set(requestId, text => {
+    stage = text;
+    showProgress();
+  });
+  const progressTimer = setInterval(showProgress, 1000);
   try {
-    const html = await buildWebIdePreview(snapshot);
-    const longUrl = buildWebIdeShareUrl(html);
-    const shortUrl = await createShortLink(longUrl);
-    const url = shortUrl || longUrl;
-    // Sandbox clipboard access may be denied. Keep a selectable link available.
-    shareLink.value = url;
+    const reply = await new Promise(resolve => {
+      pendingShares.set(requestId, resolve);
+      window.parent.postMessage({ type: "webide:share", nonce, requestId }, "*");
+    });
+    if (!reply.ok) throw new Error(reply.error || "分享失败");
+    shareLink.value = reply.url;
     shareLink.hidden = false;
+    copyButton.hidden = false;
+    // Clipboard access can be denied in this sandboxed page; the button copies on a real click.
     let copied = false;
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(reply.url);
       copied = true;
     } catch {
+      copied = false;
+    }
+    if (!copied) {
       shareLink.focus();
       shareLink.select();
-      try {
-        copied = document.execCommand("copy");
-      } catch {
-        copied = false;
-      }
     }
-    statusText.textContent = copied
-      ? (shortUrl ? "分享链接已复制" : "完整分享链接已复制（短链接服务不可用）")
-      : "分享链接已生成，请选中链接后按 Ctrl+C 复制";
+    const detail = describeShareTimings(reply.timings);
+    showShareBanner("done",
+      copied
+        ? (reply.shortened ? "✓ 链接已复制" : "✓ 链接已复制（短链接服务不可用）")
+        : "✓ 链接已生成",
+      detail ? `耗时：${detail}` : "");
   } catch (error) {
-    errors.textContent = formatBuildError(error);
-    errors.hidden = false;
-    statusText.textContent = "分享失败";
+    showShareBanner("error", `分享失败：${error?.message || String(error)}`);
   } finally {
+    clearInterval(progressTimer);
+    shareProgress.delete(requestId);
     shareButton.disabled = false;
     shareButton.textContent = "分享";
   }
-}
-
-function scheduleBuild() {
-  clearTimeout(buildTimer);
-  buildTimer = setTimeout(() => void buildProject(), BUILD_IDLE_DELAY_MS);
 }
 
 function scheduleSave() {
@@ -288,11 +308,14 @@ function loadProject(nextProject) {
   templateLabel.textContent = nextProject.template;
   const preferredPath = activePath && files[activePath] != null ? activePath : nextProject.entry;
   setActiveFile(files[preferredPath] != null ? preferredPath : Object.keys(files).sort()[0]);
-  scheduleBuild();
 }
 
-buildButton.addEventListener("click", () => void buildProject());
 shareButton.addEventListener("click", () => void shareProject());
+copyButton.addEventListener("click", () => {
+  copyButton.textContent = copyShareLink() ? "✓" : "复制";
+  setTimeout(() => { copyButton.textContent = "复制"; }, 1500);
+});
+closeBanner.addEventListener("click", () => { shareBanner.hidden = true; });
 addFileButton.addEventListener("click", () => {
   const path = normalizePath(prompt("New project-relative file path", "src/component.js") || "");
   if (!path || path === ".project.json" || files[path] != null) return;
@@ -305,6 +328,12 @@ addFileButton.addEventListener("click", () => {
 window.addEventListener("message", event => {
   if (!embedded || event.source !== window.parent || event.data?.nonce !== nonce) return;
   if (event.data.type === "webide:load") loadProject(event.data.project);
+  if (event.data.type === "webide:sandbox-state") renderSandboxState(event.data.state);
+  if (event.data.type === "webide:share-progress") shareProgress.get(event.data.requestId)?.(String(event.data.text || ""));
+  if (event.data.type === "webide:share-result") {
+    pendingShares.get(event.data.requestId)?.(event.data);
+    pendingShares.delete(event.data.requestId);
+  }
   if (event.data.type === "webide:saved") {
     const path = String(event.data.path || "");
     if (pendingOperations.get(path) === Number(event.data.operationId)) {

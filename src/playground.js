@@ -1,5 +1,7 @@
 import { deflateStringToQueryParam, inflateStringFromQueryParam } from "./utils/playgroundCodec";
 import { createShortLink } from "./utils/shortLink";
+import { applyPlaygroundStorageMessage, buildPlaygroundStorageScript } from "./utils/playgroundStorage";
+import { normalizePlaygroundStorageEntries } from "./utils/playgroundStorageEntries";
 import { javascript } from "@codemirror/lang-javascript";
 import { css } from "@codemirror/lang-css";
 import { html } from "@codemirror/lang-html";
@@ -25,6 +27,20 @@ const embedded = params.get("embedded") === "1" && window.parent !== window;
 const bridgeNonce = embedded ? (params.get("bridge") || "") : "";
 let playgroundId = "";
 let nextOperationId = 1;
+// The preview has an opaque origin, so its Web Storage is emulated (see playgroundStorageShim).
+// These Maps are the authoritative copies: sessionStorage lives as long as this page, and
+// localStorage is additionally saved through the host when embedded.
+const storageAreas = { local: new Map(), session: new Map() };
+// When embedded, hold the preview until the host sends saved localStorage, so user code
+// never runs against an empty copy and overwrites the saved data.
+let storageReady = !embedded;
+let persistLocalStorage = false;
+let localStorageSaveTimer = null;
+// Unsaved localStorage changes since the last save. Only these are sent to the host,
+// so other tabs of the same playground keep the keys they wrote.
+let pendingLocalClear = false;
+let pendingLocalChanges = new Map();
+const LOCAL_STORAGE_SAVE_DELAY_MS = 200;
 
 const htmlInput = createCodeEditor("html-input", "HTML", inflateStringFromQueryParam(params.get("html") || ""), html());
 const cssInput = createCodeEditor("css-input", "CSS", inflateStringFromQueryParam(params.get("css") || ""), css());
@@ -115,12 +131,12 @@ function setEditorValue(input, value) {
   input.suppressChanges = false;
 }
 
-function buildDocument() {
+function buildDocument({ headScript = "" } = {}) {
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">${headScript ? `\n${headScript}` : ""}
 <style>
 ${valueOf(cssInput)}
 </style>
@@ -135,7 +151,48 @@ ${valueOf(jsInput)}
 }
 
 function refreshPreview() {
-  iframe.srcdoc = buildDocument();
+  if (!storageReady) return;
+  iframe.srcdoc = buildDocument({ headScript: buildPlaygroundStorageScript(storageAreas) });
+}
+
+// Saves only when a change is pending, so closing the page does not rewrite unchanged data.
+function flushLocalStorage() {
+  if (!localStorageSaveTimer) return;
+  clearTimeout(localStorageSaveTimer);
+  localStorageSaveTimer = null;
+  const clear = pendingLocalClear;
+  const changes = [...pendingLocalChanges];
+  pendingLocalClear = false;
+  pendingLocalChanges = new Map();
+  if (!embedded || !persistLocalStorage || !playgroundId) return;
+  window.parent.postMessage({
+    type: "playground:storage-save",
+    bridgeNonce,
+    playgroundId,
+    clear,
+    changes
+  }, "*");
+}
+
+// Coalesce changes per key: a later set/remove replaces an earlier one, and clear
+// discards everything recorded before it.
+function recordLocalStorageChange(message) {
+  if (!embedded || !persistLocalStorage) return;
+  if (message.op === "clear") {
+    pendingLocalClear = true;
+    pendingLocalChanges = new Map();
+  } else {
+    pendingLocalChanges.delete(message.key);
+    pendingLocalChanges.set(message.key, message.op === "set" ? message.value : null);
+  }
+  clearTimeout(localStorageSaveTimer);
+  localStorageSaveTimer = setTimeout(flushLocalStorage, LOCAL_STORAGE_SAVE_DELAY_MS);
+}
+
+function handlePreviewMessage(event) {
+  if (event.source !== iframe.contentWindow) return;
+  const changedArea = applyPlaygroundStorageMessage(storageAreas, event.data);
+  if (changedArea === "local") recordLocalStorageChange(event.data);
 }
 
 function applyExpandedState() {
@@ -252,9 +309,18 @@ function handleHostMessage(event) {
   if (
     !embedded ||
     event.source !== window.parent ||
-    event.data?.type !== "playground:load" ||
-    event.data.bridgeNonce !== bridgeNonce
+    event.data?.bridgeNonce !== bridgeNonce
   ) return;
+
+  if (event.data.type === "playground:storage-init") {
+    storageAreas.local = new Map(normalizePlaygroundStorageEntries(event.data.entries));
+    persistLocalStorage = event.data.persist === true;
+    storageReady = true;
+    // The project load that follows renders the preview.
+    return;
+  }
+  if (event.data.type !== "playground:load") return;
+  storageReady = true;
 
   const files = event.data.files || {};
   const preserveFiles = new Set(Array.isArray(event.data.preserveFiles) ? event.data.preserveFiles : []);
@@ -282,6 +348,8 @@ shareButton.addEventListener("click", () => {
   void copyShareUrl();
 });
 window.addEventListener("message", handleHostMessage);
+window.addEventListener("message", handlePreviewMessage);
+window.addEventListener("pagehide", flushLocalStorage);
 
 applyExpandedState();
 refreshPreview();

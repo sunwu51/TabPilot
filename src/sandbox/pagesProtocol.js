@@ -15,7 +15,7 @@ export function isPagesSender(sender) {
   try {
     const url = new URL(sender.url);
     const base = new URL(PAGES_PREVIEW_URL);
-    return url.origin === base.origin && url.pathname.startsWith(base.pathname) && sender.frameId === 0;
+    return url.origin === base.origin && url.pathname.startsWith(base.pathname);
   } catch { return false; }
 }
 

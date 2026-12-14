@@ -22,8 +22,8 @@ textarea {
 }
 
 .webide-shell {
-  display: grid;
-  grid-template-rows: 40px minmax(0, 1fr) 24px;
+  display: flex;
+  flex-direction: column;
   width: 100%;
   height: 100%;
   background: #f8fafc;
@@ -72,21 +72,86 @@ textarea {
   cursor: wait;
 }
 
+.webide-toolbar {
+  flex: 0 0 40px;
+}
+
+.webide-workspace {
+  flex: 1 1 0;
+}
+
+.webide-statusbar {
+  flex: 0 0 24px;
+}
+
+.webide-share-banner {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  gap: 10px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #bfdbfe;
+  color: #1e3a8a;
+  background: #eff6ff;
+  font-size: 13px;
+}
+
+.webide-share-banner[hidden],
+.webide-share-link[hidden],
+.webide-command[hidden] {
+  display: none;
+}
+
+.webide-share-banner[data-kind="done"] {
+  border-color: #86efac;
+  color: #14532d;
+  background: #f0fdf4;
+}
+
+.webide-share-banner[data-kind="error"] {
+  border-color: #fca5a5;
+  color: #7f1d1d;
+  background: #fef2f2;
+}
+
+.webide-share-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.webide-share-message {
+  font-weight: 650;
+  word-break: break-word;
+}
+
+.webide-share-detail {
+  margin-top: 2px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.webide-share-detail:empty {
+  display: none;
+}
+
 .webide-share-link {
-  flex: 1;
-  min-width: 80px;
-  max-width: 480px;
+  flex: 0 1 320px;
+  min-width: 120px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font: 12px ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
 .webide-workspace {
   display: grid;
-  grid-template-columns: 210px minmax(320px, 1fr) minmax(320px, 1fr);
+  grid-template-columns: 210px minmax(0, 1fr);
   min-height: 0;
 }
 
 .webide-sidebar,
-.webide-editor-pane,
-.webide-preview-pane {
+.webide-editor-pane {
   min-width: 0;
   min-height: 0;
   border-right: 1px solid #d8dee8;
@@ -97,8 +162,7 @@ textarea {
   background: #f3f6fa;
 }
 
-.webide-sidebar-header,
-.webide-preview-header {
+.webide-sidebar-header {
   display: flex;
   align-items: center;
   height: 32px;
@@ -206,20 +270,6 @@ textarea {
   white-space: pre-wrap;
 }
 
-.webide-preview-pane {
-  display: grid;
-  grid-template-rows: 32px minmax(0, 1fr);
-  border-right: 0;
-  background: #fff;
-}
-
-.webide-preview {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  background: #fff;
-}
-
 .webide-statusbar {
   display: flex;
   align-items: center;
@@ -234,9 +284,5 @@ textarea {
 @media (max-width: 900px) {
   .webide-workspace {
     grid-template-columns: 160px minmax(0, 1fr);
-  }
-
-  .webide-preview-pane {
-    display: none;
   }
 }

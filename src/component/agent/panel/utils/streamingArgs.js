@@ -47,23 +47,26 @@ export function extractPartialJsonStringValue(jsonText, fieldName) {
   const fieldPattern = new RegExp(`"${escapeRegExp(fieldName)}"\\s*:\\s*"`, "g");
   const match = fieldPattern.exec(text);
   if (!match) return "";
-  let result = "";
-  let escaped = false;
-  for (let i = match.index + match[0].length; i < text.length; i++) {
+  // Avoid per-character `result += ch`: V8 builds a deeply nested ConsString, so a
+  // few-dozen-KB argument balloons to MBs and OOMs once many pending setStates hold it (#97).
+  // Slice each escape-free run as a whole and join once into a flat string.
+  const parts = [];
+  let start = match.index + match[0].length;
+  let end = text.length;
+  for (let i = start; i < text.length; i++) {
     const ch = text[i];
-    if (escaped) {
-      result += decodeJsonEscapeChar(ch);
-      escaped = false;
-      continue;
+    if (ch === "\"") {
+      end = i;
+      break;
     }
-    if (ch === "\\") {
-      escaped = true;
-      continue;
-    }
-    if (ch === "\"") break;
-    result += ch;
+    if (ch !== "\\") continue;
+    if (i > start) parts.push(text.slice(start, i));
+    if (i + 1 < text.length) parts.push(decodeJsonEscapeChar(text[i + 1]));
+    i++;
+    start = i + 1;
   }
-  return result;
+  if (end > start) parts.push(text.slice(start, end));
+  return parts.join("");
 }
 
 export function decodeJsonEscapeChar(ch) {

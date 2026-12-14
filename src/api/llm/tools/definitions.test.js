@@ -86,11 +86,11 @@ describe("llm tool definitions", () => {
   it("exposes React and Vanilla WebIDE project creation", () => {
     const tool = getTools(API_TYPES.OPENAI_RESPONSES).find(item => item.name === "webide_project");
     expect(tool.parameters.properties.template.enum).toEqual(["vanilla", "react"]);
-    expect(tool.description).toContain("transformed through esm.sh");
-    expect(tool.description).toContain("no npm install or package scripts run");
-    expect(tool.description).toContain("Remote package CSS imports");
-    expect(tool.description).toContain("peer-dependent component libraries");
-    expect(tool.description).toContain("import { Button } from \"antd\"");
+    expect(tool.parameters.properties.runtime).toBeUndefined();
+    expect(tool.description).toContain("Requires the Linux sandbox");
+    expect(tool.description).toContain("Vite 5 dev server");
+    expect(tool.description).toContain("npm install");
+    expect(tool.description).toContain("source of truth");
     expect(BUILTIN_TOOL_NAMES).toContain("webide_project");
   });
 

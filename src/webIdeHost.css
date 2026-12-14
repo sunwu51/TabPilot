@@ -1,18 +1,126 @@
 html,
-body,
-#webide-frame {
+body {
   width: 100%;
   height: 100%;
   margin: 0;
+  overflow: hidden;
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
-body {
-  overflow: hidden;
+#webide-layout {
+  display: flex;
+  width: 100%;
+  height: 100%;
 }
 
 #webide-frame {
   display: block;
+  flex: 1 1 55%;
+  min-width: 0;
+  height: 100%;
   border: 0;
+}
+
+#webide-preview-pane {
+  display: flex;
+  flex: 1 1 45%;
+  flex-direction: column;
+  min-width: 0;
+  border-left: 1px solid #d8dee8;
+  background: #fff;
+}
+
+#webide-preview-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 0 0 40px;
+  padding: 0 8px;
+  border-bottom: 1px solid #d8dee8;
+  background: #fff;
+  font-size: 12px;
+}
+
+#webide-preview-status {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #475569;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#webide-preview-status[data-status="running"] {
+  color: #15803d;
+}
+
+#webide-preview-status[data-status="error"],
+#webide-preview-status[data-status="stopped"] {
+  color: #b91c1c;
+}
+
+#webide-preview-bar button {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  color: #1e293b;
+  background: #fff;
+  font: inherit;
+  cursor: pointer;
+}
+
+#webide-preview-bar button:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+#webide-preview-bar button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+#webide-preview-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+#webide-preview,
+#webide-preview-log {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+#webide-preview {
+  border: 0;
+  background: #fff;
+}
+
+#webide-preview[hidden],
+#webide-preview-log[hidden] {
+  display: none;
+}
+
+#webide-preview-placeholder {
+  padding: 16px;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+#webide-preview-log {
+  box-sizing: border-box;
+  margin: 0;
+  overflow: auto;
+  padding: 8px 10px;
+  color: #e2e8f0;
+  background: #0f172aee;
+  font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+  white-space: pre-wrap;
+  word-break: break-all;
 }
 
 #webide-host-error {
@@ -23,4 +131,26 @@ body {
   background: #fef2f2;
   font: 14px/1.5 system-ui, sans-serif;
   white-space: pre-wrap;
+}
+
+#webide-host-error[hidden] {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  #webide-layout {
+    flex-direction: column;
+  }
+
+  #webide-frame,
+  #webide-preview-pane {
+    flex-basis: 50%;
+    width: 100%;
+    min-height: 0;
+  }
+
+  #webide-preview-pane {
+    border-top: 1px solid #d8dee8;
+    border-left: 0;
+  }
 }

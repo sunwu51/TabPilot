@@ -1,7 +1,7 @@
 {
   "name": "tabpilot",
   "private": true,
-  "version": "1.5.6.46",
+  "version": "1.5.6.47",
   "type": "module",
   "scripts": {
     "dev": "vite",

@@ -6,7 +6,23 @@
   <title>WebIDE Host</title>
 </head>
 <body>
-  <iframe id="webide-frame" title="WebIDE"></iframe>
+  <main id="webide-layout">
+    <iframe id="webide-frame" title="WebIDE"></iframe>
+    <section id="webide-preview-pane">
+      <header id="webide-preview-bar">
+        <span id="webide-preview-status">Preview</span>
+        <button id="webide-preview-reload" type="button" title="重新加载预览">刷新</button>
+        <button id="webide-preview-open" type="button" title="在新标签页打开预览" disabled>新标签页</button>
+        <button id="webide-preview-restart" type="button" title="按 VFS 中的文件重新同步到沙盒（恢复被误删或改动的文件），并重启开发服务器">重新同步并重启</button>
+        <button id="webide-preview-log-toggle" type="button">日志</button>
+      </header>
+      <div id="webide-preview-body">
+        <iframe id="webide-preview" title="WebIDE preview" hidden></iframe>
+        <div id="webide-preview-placeholder">正在准备沙盒开发服务器…</div>
+        <pre id="webide-preview-log" hidden></pre>
+      </div>
+    </section>
+  </main>
   <div id="webide-host-error" role="alert" hidden></div>
   <script type="module" src="/src/webIdeHost.js"></script>
 </body>

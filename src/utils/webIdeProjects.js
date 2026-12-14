@@ -2,7 +2,6 @@ import { chromeStorageVfs } from "./chromeStorageVfs";
 import { DEFAULT_PLAYGROUND_TTL_MS } from "./playgroundProjects";
 
 export const WEB_IDE_TEMPLATES = Object.freeze(["vanilla", "react"]);
-
 function normalizeProjectId(projectId) {
   const value = String(projectId || "").trim();
   if (!/^[a-zA-Z0-9_-]{1,128}$/.test(value)) throw new Error("Invalid webIdeProjectId");
@@ -126,11 +125,27 @@ export async function getWebIdeProject(projectId) {
     files[relativePath] = records[path].content;
     fileStats[relativePath] = records[path].stat;
   }
-  return { ...metadata, id, rootPath: getWebIdeProjectPath(id), files, fileStats };
+  return {
+    ...metadata,
+    id,
+    rootPath: getWebIdeProjectPath(id),
+    files,
+    fileStats
+  };
 }
 
 export async function requireWebIdeProject(projectId) {
   const project = await getWebIdeProject(projectId);
   if (!project) throw new Error(`WebIDE project not found: ${projectId}`);
   return project;
+}
+
+/** IDs of every WebIDE project currently stored in the VFS; null when the list is unreliable. */
+export async function listWebIdeProjectIds() {
+  try {
+    const entries = await chromeStorageVfs.readdir("/webide");
+    return entries.filter(entry => entry.type === "directory").map(entry => entry.name);
+  } catch (error) {
+    return error?.code === "ENOENT" ? [] : null;
+  }
 }
