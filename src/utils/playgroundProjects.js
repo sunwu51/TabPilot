@@ -1,8 +1,10 @@
 /* global chrome */
 import {
   chromeStorageVfs,
+  createChromeStorageVfs,
   DEFAULT_VFS_MAX_FILE_BYTES
 } from "./chromeStorageVfs";
+import { applyPlaygroundStorageChanges, normalizePlaygroundStorageEntries } from "./playgroundStorageEntries";
 
 export const PLAYGROUND_FILE_NAMES = Object.freeze(["index.html", "style.css", "script.js"]);
 export const PLAYGROUND_STORAGE_PREFIX = "htmlPlaygroundProject:";
@@ -35,6 +37,63 @@ export function getPlaygroundFilePath(projectId, file) {
 
 export function getPlaygroundProjectPath(projectId) {
   return projectDirectory(projectId);
+}
+
+// The preview's localStorage lives next to the project files, so it expires and is
+// deleted together with the project. It has no size limit, unlike normal VFS files.
+const PLAYGROUND_LOCAL_STORAGE_FILE = ".localStorage.json";
+const unlimitedVfs = createChromeStorageVfs({ maxFileBytes: Number.POSITIVE_INFINITY });
+
+export function getPlaygroundLocalStoragePath(projectId) {
+  return `${projectDirectory(projectId)}/${PLAYGROUND_LOCAL_STORAGE_FILE}`;
+}
+
+export async function readPlaygroundLocalStorage(projectId) {
+  let content;
+  try {
+    content = await chromeStorageVfs.readFile(getPlaygroundLocalStoragePath(projectId));
+  } catch (error) {
+    if (error?.code === "ENOENT") return [];
+    throw error;
+  }
+  try {
+    return normalizePlaygroundStorageEntries(JSON.parse(content));
+  } catch {
+    // Corrupt data cannot be recovered; start over instead of blocking the preview.
+    return [];
+  }
+}
+
+export async function writePlaygroundLocalStorage(projectId, entries, { expireAt } = {}) {
+  return unlimitedVfs.writeFile(
+    getPlaygroundLocalStoragePath(projectId),
+    JSON.stringify(normalizePlaygroundStorageEntries(entries)),
+    { expireAt }
+  );
+}
+
+let localStorageFallbackQueue = Promise.resolve();
+
+async function withPlaygroundLocalStorageLock(projectId, callback) {
+  const locks = globalThis.navigator?.locks;
+  if (locks?.request) {
+    // Shared by every extension page, so tabs of the same playground take turns.
+    return locks.request(`playground-local-storage:${normalizeProjectId(projectId)}`, callback);
+  }
+  // Without Web Locks, at least serialize updates made from this page.
+  const run = localStorageFallbackQueue.then(callback, callback);
+  localStorageFallbackQueue = run.catch(() => undefined);
+  return run;
+}
+
+// Read-modify-write under a lock: each playground tab only sends what it changed,
+// so tabs writing different keys never erase each other's data.
+export async function updatePlaygroundLocalStorage(projectId, batches, { expireAt } = {}) {
+  return withPlaygroundLocalStorageLock(projectId, async () => {
+    const entries = applyPlaygroundStorageChanges(await readPlaygroundLocalStorage(projectId), batches);
+    await writePlaygroundLocalStorage(projectId, entries, { expireAt });
+    return entries;
+  });
 }
 
 function legacyProjectStorageKey(projectId) {

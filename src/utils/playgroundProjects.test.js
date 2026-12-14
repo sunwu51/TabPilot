@@ -8,9 +8,13 @@ import {
   getPlaygroundFilePath,
   MAX_PLAYGROUND_FILE_BYTES,
   PLAYGROUND_STORAGE_PREFIX,
+  getPlaygroundLocalStoragePath,
   readPlaygroundFile,
+  readPlaygroundLocalStorage,
   removePlaygroundProject,
-  requirePlaygroundProject
+  requirePlaygroundProject,
+  updatePlaygroundLocalStorage,
+  writePlaygroundLocalStorage
 } from "./playgroundProjects";
 
 describe("playground projects", () => {
@@ -175,5 +179,45 @@ describe("playground projects", () => {
     await removePlaygroundProject(projectId);
     await expect(requirePlaygroundProject(projectId)).rejects.toThrow("Playground project not found");
     await expect(chrome.storage.local.get(legacyKey)).resolves.toEqual({ [legacyKey]: undefined });
+  });
+  it("stores preview localStorage without the file size limit and drops it with the project", async () => {
+    const now = Date.now();
+    const project = await createPlaygroundProject({ html: "storage", expireAt: now + 1000 });
+    await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([]);
+
+    const large = "x".repeat(MAX_PLAYGROUND_FILE_BYTES + 1);
+    await writePlaygroundLocalStorage(project.id, [["b", "2"], ["a", large]], { expireAt: project.expireAt });
+    await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([["b", "2"], ["a", large]]);
+    await expect(requirePlaygroundProject(project.id)).resolves.toMatchObject({ revision: 1 });
+
+    await chromeStorageVfs.cleanupExpiredFiles({ now: now + 2000 });
+    await expect(chromeStorageVfs.exists(getPlaygroundLocalStoragePath(project.id))).resolves.toBe(false);
+
+    const kept = await createPlaygroundProject({ html: "kept", expireAt: -1 });
+    await writePlaygroundLocalStorage(kept.id, [["k", "v"]], { expireAt: kept.expireAt });
+    await removePlaygroundProject(kept.id);
+    await expect(chromeStorageVfs.exists(getPlaygroundLocalStoragePath(kept.id))).resolves.toBe(false);
+  });
+
+  it("merges localStorage changes from tabs that write different keys", async () => {
+    const project = await createPlaygroundProject({ html: "tabs" });
+    await writePlaygroundLocalStorage(project.id, [["shared", "0"], ["old", "1"]]);
+
+    // Two tabs opened with the same snapshot and each saves only what it changed.
+    await Promise.all([
+      updatePlaygroundLocalStorage(project.id, [{ changes: [["x", "1"], ["shared", "a"]] }]),
+      updatePlaygroundLocalStorage(project.id, [{ changes: [["y", "2"], ["old", null]] }])
+    ]);
+    const merged = new Map(await readPlaygroundLocalStorage(project.id));
+    expect(Object.fromEntries(merged)).toEqual({ shared: "a", x: "1", y: "2" });
+
+    await updatePlaygroundLocalStorage(project.id, [{ clear: true, changes: [["after", "clear"]] }]);
+    await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([["after", "clear"]]);
+  });
+
+  it("treats corrupt preview localStorage as empty", async () => {
+    const project = await createPlaygroundProject({ html: "corrupt" });
+    await chromeStorageVfs.writeFile(getPlaygroundLocalStoragePath(project.id), "{not json");
+    await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([]);
   });
 });
