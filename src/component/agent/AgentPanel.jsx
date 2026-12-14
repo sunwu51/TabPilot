@@ -115,6 +115,7 @@ import {
   derivePlanStatus
 } from "./panel/utils/sessionPlans";
 import { buildStreamingToolArgsState } from "./panel/utils/streamingArgs";
+import { createLatestFrameScheduler } from "./panel/utils/latestFrameScheduler";
 import {
   buildContextUsage,
   getLatestContextUsageFromMessages,
@@ -3395,6 +3396,25 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     let streamedContent = "";
     let streamedThinking = "";
     let streamedToolArgs = null;
+    // Tool-arg deltas are very frequent, and each event.arguments carries the full accumulated args.
+    // Keep only the latest event and parse + setState once per frame, so queued updates
+    // don't pile up holding large strings (#97).
+    const toolArgsScheduler = createLatestFrameScheduler(event => {
+      if (!isCurrentRun(targetSessionId, runId)) return;
+      const next = buildStreamingToolArgsState(event);
+      if (!next) return;
+      if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
+        streamedToolArgs = null;
+        sessionStreamingToolArgsRef.current.delete(targetSessionId);
+        if (activeSessionIdRef.current === targetSessionId) setStreamingToolArgs(null);
+        return;
+      }
+      streamedToolArgs = next;
+      sessionStreamingToolArgsRef.current.set(targetSessionId, streamedToolArgs);
+      if (activeSessionIdRef.current === targetSessionId) {
+        setStreamingToolArgs(streamedToolArgs);
+      }
+    });
 
     setSessionMessages(targetSessionId, conversationMessages);
     void autoSave(targetSessionId, conversationMessages);
@@ -3432,22 +3452,11 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
       onToolArgsDelta: (event) => {
         if (!isCurrentRun(targetSessionId, runId)) return;
-        const next = buildStreamingToolArgsState(event);
-        if (!next) return;
-        if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
-          streamedToolArgs = null;
-          sessionStreamingToolArgsRef.current.delete(targetSessionId);
-          if (activeSessionIdRef.current === targetSessionId) setStreamingToolArgs(null);
-          return;
-        }
-        streamedToolArgs = next;
-        sessionStreamingToolArgsRef.current.set(targetSessionId, streamedToolArgs);
-        if (activeSessionIdRef.current === targetSessionId) {
-          setStreamingToolArgs(streamedToolArgs);
-        }
+        toolArgsScheduler.push(event);
       },
 
       onToolArgsDone: () => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         streamedToolArgs = null;
         sessionStreamingToolArgsRef.current.delete(targetSessionId);
@@ -3474,6 +3483,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onRetry: ({ nextAttempt, maxAttempts, error }) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         streamedContent = "";
         streamedThinking = "";
@@ -3491,6 +3501,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onDone: async (msg) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         const streamedSearches = (sessionStreamingWebSearchesRef.current.get(targetSessionId) || [])
           .map(item => item.action || item)
@@ -3693,6 +3704,15 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 ));
                 setSessionMessages(targetSessionId, updatedMsgs);
               };
+              const subagentToolArgsScheduler = createLatestFrameScheduler(event => {
+                if (!isCurrentRun(targetSessionId, runId)) return;
+                const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
+                if (!pending) return;
+                const next = buildStreamingToolArgsState(event);
+                if (!next || next.name !== "exec") return;
+                const visibleToolArgs = next.preview.length < STREAMING_BUBBLE_MIN_CHARS ? null : next;
+                updateSubagentCard(pending._subagentRuns || [], pending._subagentMessage, visibleToolArgs);
+              });
               const subagentHookOutcome = await runAroundHooks({
                 event: "subagent.run",
                 context: { eventBase: "subagent.run", session: { id: targetSessionId }, run: { id: tc.id || `subagent_${Date.now()}`, parentId: runId, kind: "subagent" }, data: { input: templateRunArgs } },
@@ -3725,18 +3745,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                   const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
                   updateSubagentCard(pending?._subagentRuns || [], message, pending?._subagentToolArgs);
                 },
-                onToolArgsDelta: event => {
-                  const next = buildStreamingToolArgsState(event);
-                  if (!next || next.name !== "exec") return;
-                  if (next.preview.length < STREAMING_BUBBLE_MIN_CHARS) {
-                    const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
-                    updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, null);
-                    return;
-                  }
-                  const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
-                  updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, next);
-                },
+                onToolArgsDelta: event => subagentToolArgsScheduler.push(event),
                 onToolArgsDone: () => {
+                  subagentToolArgsScheduler.cancel();
                   const pending = getSessionMessages(targetSessionId).find(item => item._pending && item.tool_call_id === tc.id);
                   updateSubagentCard(pending?._subagentRuns || [], pending?._subagentMessage, null);
                 },
@@ -3792,6 +3803,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 }
                 })
               });
+              subagentToolArgsScheduler.cancel();
               const subagentResult = subagentHookOutcome.result || { success: false, error: subagentHookOutcome.reason };
               tc._subagentRuns = subagentResult.steps || [];
               result = {
@@ -3875,6 +3887,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       },
 
       onError: (err) => {
+        toolArgsScheduler.cancel();
         if (!isCurrentRun(targetSessionId, runId)) return;
         if (activeSessionIdRef.current === targetSessionId) {
           setStreamingContent(null);
