@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { chromeStorageVfs } from "./chromeStorageVfs";
 import {
+  cleanupOrphanedPlaygroundLocalStorage,
   createPlaygroundProject,
   DEFAULT_PLAYGROUND_TTL_MS,
   editPlaygroundFile,
@@ -186,17 +187,32 @@ describe("playground projects", () => {
     await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([]);
 
     const large = "x".repeat(MAX_PLAYGROUND_FILE_BYTES + 1);
-    await writePlaygroundLocalStorage(project.id, [["b", "2"], ["a", large]], { expireAt: project.expireAt });
+    await writePlaygroundLocalStorage(project.id, [["b", "2"], ["a", large]]);
     await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([["b", "2"], ["a", large]]);
     await expect(requirePlaygroundProject(project.id)).resolves.toMatchObject({ revision: 1 });
 
+    // It does not expire on its own, but it is removed once the expired project is gone.
+    await expect(chromeStorageVfs.stat(getPlaygroundLocalStoragePath(project.id))).resolves.toMatchObject({ expireAt: -1 });
     await chromeStorageVfs.cleanupExpiredFiles({ now: now + 2000 });
+    await expect(chromeStorageVfs.exists(getPlaygroundLocalStoragePath(project.id))).resolves.toBe(true);
+    await expect(cleanupOrphanedPlaygroundLocalStorage()).resolves.toEqual([project.id]);
     await expect(chromeStorageVfs.exists(getPlaygroundLocalStoragePath(project.id))).resolves.toBe(false);
 
     const kept = await createPlaygroundProject({ html: "kept", expireAt: -1 });
-    await writePlaygroundLocalStorage(kept.id, [["k", "v"]], { expireAt: kept.expireAt });
+    await writePlaygroundLocalStorage(kept.id, [["k", "v"]]);
     await removePlaygroundProject(kept.id);
     await expect(chromeStorageVfs.exists(getPlaygroundLocalStoragePath(kept.id))).resolves.toBe(false);
+  });
+
+  it("keeps localStorage when a project later becomes permanent and only removes true orphans", async () => {
+    const now = Date.now();
+    const project = await createPlaygroundProject({ html: "x", expireAt: now + 1000 });
+    await writePlaygroundLocalStorage(project.id, [["k", "v"]]);
+    // The project's metadata is rewritten as permanent before the old expiry passes.
+    await chromeStorageVfs.writeJson(`/playgrounds/${project.id}/.project.json`, { ...project, expireAt: -1 }, { expireAt: -1 });
+    await chromeStorageVfs.cleanupExpiredFiles({ now: now + 2000 });
+    await expect(cleanupOrphanedPlaygroundLocalStorage()).resolves.toEqual([]);
+    await expect(readPlaygroundLocalStorage(project.id)).resolves.toEqual([["k", "v"]]);
   });
 
   it("merges localStorage changes from tabs that write different keys", async () => {

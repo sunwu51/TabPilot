@@ -123,7 +123,7 @@ async function drainLocalStorage() {
       const batches = queuedLocalStorageBatches;
       queuedLocalStorageBatches = [];
       try {
-        await updatePlaygroundLocalStorage(playgroundId, batches, { expireAt: project?.expireAt });
+        await updatePlaygroundLocalStorage(playgroundId, batches);
       } catch (error) {
         console.warn("Failed to save playground localStorage:", error);
       }
