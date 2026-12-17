@@ -1,0 +1,67 @@
+/* eslint-disable react/prop-types */
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetChromeMock } from "../../../test/setup";
+import { buildResponsesRequestInput } from "../../api/llm/providers/openai-responses";
+import AgentPanel from "./AgentPanel";
+
+const mocks = vi.hoisted(() => ({ streamChat: vi.fn() }));
+vi.mock("../../api/llm", async importOriginal => ({ ...await importOriginal(), streamChat: mocks.streamChat }));
+vi.mock("@sunwu51/camel-ui", () => ({
+  Button: ({ children, onPress, isDisabled, ...props }) => (
+    <button type="button" onClick={onPress} disabled={isDisabled} {...props}>{children}</button>
+  ),
+  Card: ({ children, className }) => <div className={className}>{children}</div>,
+  Dialog: ({ trigger }) => <>{trigger}</>
+}));
+vi.mock("./McpConfig", () => ({ default: () => null }));
+vi.mock("./UserProfilePanel", () => ({ default: () => null }));
+vi.mock("./SkillsConfig", () => ({ default: () => null }));
+
+describe("AgentPanel audio input", () => {
+  beforeAll(() => {
+    globalThis.ResizeObserver = class { observe() {} disconnect() {} };
+    Element.prototype.scrollIntoView = vi.fn();
+    globalThis.requestAnimationFrame = callback => setTimeout(() => callback(0), 0);
+    globalThis.cancelAnimationFrame = id => clearTimeout(id);
+  });
+  beforeEach(() => {
+    mocks.streamChat.mockReset().mockReturnValue(vi.fn());
+    resetChromeMock({
+      sessions_index: [{ id: "a", title: "会话甲", updatedAt: 1, startedAt: 1, manualTitle: true }],
+      agent_last_active_session_id: "a",
+      session_a: { messages: [{ role: "user", content: "旧消息" }] },
+      llmConfig: {
+        activeLlmModelId: "astra",
+        llmModels: [{
+          id: "astra", apiType: "openai-responses", baseUrl: "https://example.com/v1",
+          apiKey: "test", model: "gpt-6.3-astra"
+        }]
+      }
+    });
+  });
+  afterEach(cleanup);
+
+  it("stages a selected clip and sends the native audio-only request only on Send", async () => {
+    const { container } = render(<AgentPanel />);
+    await screen.findByRole("button", { name: "按住录音" });
+    fireEvent.click(screen.getByRole("button", { name: "添加附件" }));
+    expect(screen.getByRole("button", { name: "音频文件" })).toBeInTheDocument();
+    const input = container.querySelector('input[accept*="audio/webm"]');
+    const click = vi.spyOn(input, "click");
+    fireEvent.click(screen.getByRole("button", { name: "音频文件" }));
+    expect(click).toHaveBeenCalled();
+    fireEvent.change(input, { target: { files: [new File(["audio"], "voice.webm", { type: "audio/webm" })] } });
+    await screen.findByText("voice.webm");
+    expect(container.querySelector(".chat-input-audio-item audio")).toHaveAttribute("src", "data:audio/webm;base64,YXVkaW8=");
+    expect(mocks.streamChat).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+    await waitFor(() => expect(mocks.streamChat).toHaveBeenCalledTimes(1));
+    const [, messages] = mocks.streamChat.mock.calls[0];
+    expect(buildResponsesRequestInput(messages, { supportsAudioInput: true }).input.at(-1)).toMatchObject({
+      type: "message", role: "user",
+      content: [{ type: "input_audio", audio_url: "data:audio/webm;base64,YXVkaW8=" }]
+    });
+    expect(container.querySelector(".chat-user-audio audio")).not.toBeNull();
+  });
+});

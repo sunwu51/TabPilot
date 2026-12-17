@@ -102,6 +102,12 @@ export function formatUserContentBlockForMarkdown(block, options = {}) {
     return [`### 附件 · ${fileName}`, "", formatTextFence(block.text ?? "")].join("\n");
   }
 
+  // Keep session shares free of the raw recording.
+  if (block.type === "audio") {
+    const name = String(block.fileName || "audio").replace(/[\r\n]/g, " ");
+    return `[用户音频已省略 · ${escapeHtmlText(name)}]`;
+  }
+
   const dataUrl = imageBlockToExportDataUrl(block, options.imageRefMap);
   if (dataUrl) {
     const mediaType = parseImageDataUrl(dataUrl)?.mediaType || "image";

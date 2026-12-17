@@ -13,6 +13,7 @@ import { uploadSessionImage } from "../../api/supabase/images";
 import { createSupabaseSignedUrl } from "../../api/supabase/storage";
 import toast from "react-hot-toast";
 
+import { isSupportedAudioDataUrl } from "../../api/llm/core/audioInput";
 import { tr } from "../../i18n";
 let activeSpeechController = null;
 
@@ -402,6 +403,12 @@ function UserMultimodalContent({
               <span>{block.fileName}</span>
             </div>
           );
+        }
+        if (block.type === "audio" && isSupportedAudioDataUrl(block.dataUrl)) {
+          return <div key={index} className="chat-user-audio">
+            <span>{block.fileName || tr("音频附件", "Audio attachment")}</span>
+            <audio controls preload="none" src={block.dataUrl} />
+          </div>;
         }
         if (block.type === "image" && block.source) {
           const dataUrl = block.source.type === "session_image"

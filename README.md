@@ -59,6 +59,12 @@ It combines practical tab management with browser-aware AI tools — without mak
 3. Add an LLM provider in Settings to unlock the AI Agent.
 4. Connect MCP tools when you want the agent to reach beyond the built-in browser toolkit.
 
+### Audio input (GPT-6.3 Astra)
+
+Select `gpt-6.3-astra` with the **OpenAI Responses** protocol. In the Assistant, choose **Attach → Audio file** (or drag in a WAV, MP3, M4A, WebM or Ogg file up to 10 MiB). You can also hold **Hold to record**, then release to attach a clip of up to 2 minutes. If Chrome cannot grant permission in the side panel, use **Attach → Allow microphone** once.
+
+Preview or remove the clip before sending. TabPilot sends the original audio to your configured Responses provider only when you send the message; it does not transcribe it first. Raw audio is not embedded in Markdown exports or shares. Other protocols, including the OpenAI subscription connector, are not enabled for this feature.
+
 ## Build from source
 
 ```bash

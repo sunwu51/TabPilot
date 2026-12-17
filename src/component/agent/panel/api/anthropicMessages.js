@@ -1,3 +1,4 @@
+import { audioUnavailableText } from "../../../../api/llm/core/audioInput";
 
 import { buildPlainApiMessage, shouldOmitThinkingFromRequests } from "./_helpers";
 import { buildAnthropicToolResultContentFromMessage } from "../messages/toolResults";
@@ -178,6 +179,7 @@ function normalizeAnthropicUserContentBlock(block, options = {}) {
   if (block.type === "text") {
     return typeof block.text === "string" ? { type: "text", text: block.text } : null;
   }
+  if (block.type === "audio") return { type: "text", text: audioUnavailableText(block.fileName) };
   if (block.type === "file") {
     const fileName = block.fileName || "file";
     const text = String(block.text || "");

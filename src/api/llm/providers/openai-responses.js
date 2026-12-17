@@ -1,3 +1,4 @@
+import { isSupportedAudioDataUrl, supportsNativeAudioInput } from "../core/audioInput";
 import { resolveLlmRequestUrl } from "../core/endpoint";
 import { API_TYPES } from "../core/config";
 import { buildFirstPacketTimeoutError, createFirstPacketTimeoutState, createLlmStreamError, getFirstPacketTimeoutMs, isAbortError, mergeUsage } from "../core/shared";
@@ -21,7 +22,8 @@ export async function streamOpenAIResponsesAttempt(config, messages, signal, { o
   try {
     const { instructions, input } = buildResponsesRequestInput(messages, {
       omitThinkingFromRequests: config.omitThinkingFromRequests === true || options.omitThinkingFromRequests === true,
-      nativeWebSearch: config.nativeWebSearch === true
+      nativeWebSearch: config.nativeWebSearch === true,
+      supportsAudioInput: supportsNativeAudioInput(config)
     });
     const requestBody = {
       model: config.model,
@@ -468,7 +470,7 @@ export function buildResponsesRequestInput(messages, options = {}) {
 
   return {
     instructions: instructionsParts.join("\n\n").trim() || undefined,
-    input: input.map(sanitizeResponsesRequestInputItem).filter(Boolean)
+    input: input.map(item => sanitizeResponsesRequestInputItem(item, options)).filter(Boolean)
   };
 }
 
@@ -476,7 +478,7 @@ function shouldOmitThinkingFromRequests(options = {}) {
   return options.omitThinkingFromRequests === true;
 }
 
-function sanitizeResponsesRequestInputItem(item) {
+function sanitizeResponsesRequestInputItem(item, options) {
   if (!item || typeof item !== "object") return null;
 
   if (item.type === "reasoning" || item.type === "thinking") {
@@ -509,7 +511,7 @@ function sanitizeResponsesRequestInputItem(item) {
     return {
       type: "message",
       role: item.role || "user",
-      content: normalizeResponsesMessageContent(item.content, item.role || "user")
+      content: normalizeResponsesMessageContent(item.content, item.role || "user", options)
     };
   }
 
@@ -1196,6 +1198,11 @@ export function normalizeResponsesMessageContent(content, role = "user", options
       if (!block || typeof block !== "object") return [];
       if (block.type === "text" && typeof block.text === "string") {
         return [{ type: role === "assistant" ? "output_text" : "input_text", text: block.text }];
+      }
+      if (block.type === "input_audio") {
+        return role === "user" && options.supportsAudioInput === true && isSupportedAudioDataUrl(block.audio_url)
+          ? [{ type: "input_audio", audio_url: block.audio_url }]
+          : [];
       }
       if (block.type === "image_url" && block.image_url?.url) {
         if (!supportsImageInput) return [];

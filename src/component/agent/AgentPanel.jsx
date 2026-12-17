@@ -191,6 +191,9 @@ import {
   summarizeImageRefCache,
   buildUserMessageContent
 } from "./panel/messages/userMessage";
+import { AUDIO_ACCEPT, getAudioMediaType, isSupportedAudioDataUrl, MAX_AUDIO_FILE_MIB, supportsNativeAudioInput, userMessageHasAudio } from "../../api/llm/core/audioInput";
+import { audioFileToAttachmentItem } from "./panel/input/audioAttachment";
+import HoldToRecordButton from "./panel/components/HoldToRecordButton";
 import { buildApiMessages, buildPlatformSystemPrompt } from "./panel/api/buildApiMessages";
 import { buildSubagentStepTitle, runSubagent } from "./panel/api/subagentRuntime";
 import { findSubagentTemplateByToolName, filterSubagentMcpTools, normalizeSubagentTemplates } from "../../api/agent/subagentTemplates";
@@ -378,7 +381,9 @@ function buildRewindRestoredAttachments(target) {
 
   if (Array.isArray(target?.content)) {
     for (const block of target.content) {
-      if (block.type === "file") {
+      if (block.type === "audio" && isSupportedAudioDataUrl(block.dataUrl)) {
+        restoredAttachments.push({ id: createRestoredAttachmentId(), type: "audio", dataUrl: block.dataUrl, fileName: block.fileName });
+      } else if (block.type === "file") {
         restoredAttachments.push({
           id: createRestoredAttachmentId(),
           type: "text",
@@ -621,6 +626,8 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   const [_inputFocused, setInputFocused] = useState(false);
   const attachWrapperRef = useRef(null);
   const imageInputRef = useRef(null);
+  const audioInputRef = useRef(null);
+  const supportsAudioInput = supportsNativeAudioInput(llmConfigInfo);
   const textInputRef = useRef(null);
   const tabMentionRequestRef = useRef(0);
   const sessionStreamingRef = useRef(new Map());
@@ -2925,6 +2932,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
     const imageAtts = attachments.filter(a => a.type === "image");
     const textAtts = attachments.filter(a => a.type === "text");
+    const audioAtts = attachments.filter(a => a.type === "audio");
     const injectionMeta = buildUserInjectionMeta(selectedTabs, selectedSkills);
     const finalText = injectionMeta ? buildInjectedUserText(text, injectionMeta) : text;
     const imageRefs = imageAtts
@@ -2938,12 +2946,12 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       ...(Array.isArray(options.imageRefs) ? options.imageRefs : [])
     ]);
 
-    const hasAnyAttachment = imageAtts.length > 0 || textAtts.length > 0;
+    const hasAnyAttachment = imageAtts.length > 0 || textAtts.length > 0 || audioAtts.length > 0;
     const userMsg = {
       role: "user",
       sentAt: Date.now(),
       content: hasAnyAttachment
-        ? buildUserMessageContent(finalText, imageAtts, textAtts, imageRefs)
+        ? buildUserMessageContent(finalText, imageAtts, textAtts, imageRefs, audioAtts)
         : finalText
     };
     if (hasAnyAttachment) {
@@ -2972,6 +2980,10 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
     const userMsg = buildUserMessageForSession(currentSessionId, options);
     if (!userMsg) return;
+    if (userMessageHasAudio(userMsg) && !supportsAudioInput) {
+      showAudioModelError();
+      return;
+    }
 
     if (getSessionRuntime(currentSessionId).loading) {
       await enqueueUserMessage(currentSessionId, userMsg);
@@ -2987,6 +2999,10 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       return;
     }
 
+    if (userMessageHasAudio(userMsg) && !supportsNativeAudioInput(config)) {
+      showAudioModelError();
+      return;
+    }
     await startUserMessage(currentSessionId, userMsg, config, { clearComposer: true });
   }
 
@@ -3161,6 +3177,12 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }
 
     const [queuedMsg, ...remaining] = latest;
+    if (userMessageHasAudio(queuedMsg) && !supportsNativeAudioInput(config)) {
+      showAudioModelError();
+      setSessionQueuedMessages(targetSessionId, latest);
+      setSessionRuntime(targetSessionId, { loading: false, abort: null });
+      return false;
+    }
     const hydratedQueuedMsg = await hydrateQueuedMessageForSession(targetSessionId, queuedMsg);
     setSessionRuntime(targetSessionId, { loading: true, abort: null });
     await saveSessionQueuedMessages(targetSessionId, remaining);
@@ -3373,6 +3395,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       attachKnownImageRefsToMessages(targetSessionId, compactedConversationMessages)
     );
     const apiConversationMessages = buildApiMessages(config.apiType, requestConversationMessages, {
+      supportsAudioInput: supportsNativeAudioInput(config),
       supportsImageInput: config.supportsImageInput === true,
       supportsToolImageInput: config.supportsToolImageInput === true,
       omitThinkingFromRequests: config.omitThinkingFromRequests === true,
@@ -3979,9 +4002,47 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     const files = Array.from(e.dataTransfer?.files || []);
     const imgs = files.filter(isImageFile);
     const texts = files.filter(f => isTextFile(f) && !isImageFile(f));
+    const audioFiles = files.filter(f => getAudioMediaType(f) || f.type.startsWith("audio/"));
+    if (audioFiles.length > 0) void handleAudioFiles(audioFiles);
 
     if (imgs.length > 0) await handleImageFiles(imgs);
     if (texts.length > 0) await handleTextFiles(texts);
+  }
+
+  function showAudioModelError() {
+    toast.error(tr("音频输入需要 OpenAI Responses 协议的 GPT-6.3 Astra", "Audio input requires GPT-6.3 Astra with the OpenAI Responses protocol"));
+  }
+
+  function handleAudioFileSelect(e) {
+    const files = Array.from(e.target.files || []);
+    e.target.value = "";
+    if (files.length > 0) void handleAudioFiles(files);
+  }
+
+  async function handleAudioFiles(files) {
+    if (!supportsAudioInput) {
+      showAudioModelError();
+      return;
+    }
+    const targetSessionId = activeSessionIdRef.current;
+    const newItems = [];
+    for (const file of files) {
+      try {
+        newItems.push(await audioFileToAttachmentItem(file));
+      } catch (error) {
+        const reason = {
+          unsupported: tr("仅支持 WAV、MP3、M4A、WebM 和 Ogg", "Use WAV, MP3, M4A, WebM or Ogg"),
+          empty: tr("音频为空", "Audio is empty"),
+          too_large: tr(`单个音频不能超过 ${MAX_AUDIO_FILE_MIB} MiB`, `Audio files must be at most ${MAX_AUDIO_FILE_MIB} MiB each`)
+        }[error.message] || tr("读取音频失败", "Could not read audio");
+        toast.error(`${file.name}: ${reason}`);
+      }
+    }
+    if (targetSessionId && targetSessionId !== activeSessionIdRef.current) {
+      if (newItems.length) toast.error(tr("会话已切换，请重新添加音频", "Session changed. Please add the audio again."));
+      return;
+    }
+    if (newItems.length) setPendingAttachments(prev => [...prev, ...newItems]);
   }
 
   async function handleImageFileSelect(e) {
@@ -5227,6 +5288,12 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                     <img src={att.dataUrl} alt={att.fileName || "预览"} />
                     <button type="button" className="chat-input-image-remove" onClick={() => handleRemoveAttachment(att.id)} aria-label="删除">×</button>
                   </div>
+                ) : att.type === "audio" ? (
+                  <div key={att.id} className="chat-input-file-item chat-input-audio-item">
+                    <span className="chat-input-file-name" title={att.fileName}>{att.fileName}</span>
+                    {isSupportedAudioDataUrl(att.dataUrl) && <audio controls preload="none" src={att.dataUrl} />}
+                    <button type="button" className="chat-input-image-remove" onClick={() => handleRemoveAttachment(att.id)} aria-label={tr("移除音频", "Remove audio")}>×</button>
+                  </div>
                 ) : (
                   <div key={att.id} className="chat-input-file-item">
                     <span className="chat-input-file-icon">📄</span>
@@ -5307,6 +5374,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
             </div>
             <div className="chat-input-actions">
               <div className="chat-input-actions-left">
+                <input ref={audioInputRef} type="file" accept={AUDIO_ACCEPT} multiple hidden onChange={handleAudioFileSelect} />
                 <input ref={imageInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={handleImageFileSelect} />
                 <input ref={textInputRef} type="file" accept=".txt,.md,.json,.csv,.xml,.yaml,.yml,.log,.js,.ts,.jsx,.tsx,.py,.java,.c,.cpp,.h,.css,.html,.sh,.rb,.go,.rs" multiple style={{ display: "none" }} onChange={handleTextFileSelect} />
                 <SkillsConfig
@@ -5319,12 +5387,25 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 <McpConfig onToolsChanged={setMcpTools} />
               </div>
               <div className="chat-input-actions-right">
+                {supportsAudioInput && !pendingApproval && (
+                  <HoldToRecordButton key={sessionId} onFile={file => void handleAudioFiles([file])} />
+                )}
                 <div className="chat-attach-wrapper" ref={attachWrapperRef}>
                   <Button variant="neutral" className="!text-xs chat-attach-btn" onPress={toggleAttachMenu} isDisabled={!!pendingApproval} aria-label={tr("添加附件", "Attach")}><AttachIcon /></Button>
                   {showAttachMenu && (
                     <div className="chat-attach-menu">
                       {llmConfigInfo.supportsImageInput && (
                         <button onClick={() => { imageInputRef.current?.click(); setShowAttachMenu(false); }}><ImageFileIcon />{t("imageAttachment")}</button>
+                      )}
+                      {supportsAudioInput && (
+                        <>
+                          <button type="button" onClick={() => { audioInputRef.current?.click(); setShowAttachMenu(false); }}>
+                            {tr("音频文件", "Audio file")}
+                          </button>
+                          <button type="button" onClick={() => { void chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") }); setShowAttachMenu(false); }}>
+                            {tr("授权麦克风", "Allow microphone")}
+                          </button>
+                        </>
                       )}
                       <button onClick={() => { textInputRef.current?.click(); setShowAttachMenu(false); }}><TextFileIcon />{t("textFileAttachment")}</button>
                     </div>

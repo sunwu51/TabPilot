@@ -32,6 +32,7 @@ export default defineConfig({
         webshell: "webshell.html",
         sandboxPreview: "sandbox-preview.html",
         oauthComplete: "oauth-complete.html",
+        microphone: "microphone.html",
       },
       output: {
         entryFileNames: "[name].js",
