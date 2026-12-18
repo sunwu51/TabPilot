@@ -273,6 +273,8 @@ function formatContentBlockForSummary(block) {
   if (!block || typeof block !== "object") return String(block ?? "");
   if (block.type === "text") return block.text || "";
   if (block.type === "file") return `[Attached file: ${block.fileName || "file"}]\n${block.text || ""}`;
+  // Summaries are text-only. Never serialize the inline recording or count it as text.
+  if (block.type === "audio" || block.type === "input_audio") return "[Audio attachment omitted]";
   if (block.type === "image") return `[Image: ${block.ref || block.source?.ref || block.source?.media_type || "attached"}]`;
   if (block.type === "tool_use") return `[Tool call: ${block.name || "unknown"}]\n${trimToolTextForSummary(stringifyForSummary(block.input || {}), CONTEXT_SUMMARY_MAX_TOOL_ARGUMENT_CHARS, "工具参数")}`;
   if (block.type === "thinking" || block.type === "redacted_thinking") return "";

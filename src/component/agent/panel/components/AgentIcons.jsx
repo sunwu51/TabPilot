@@ -99,6 +99,15 @@ export function PencilIcon({ size = 13 }) {
   );
 }
 
+export function MicIcon() {
+  return (
+    <Icon size={15}>
+      <rect x="9" y="3" width="6" height="12" rx="3" />
+      <path d="M5.5 11v1a6.5 6.5 0 0 0 13 0v-1M12 18.5V22m-3 0h6" />
+    </Icon>
+  );
+}
+
 // eslint-disable-next-line react/prop-types
 export function AttachIcon({ size = 15 }) {
   return (

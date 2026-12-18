@@ -1,3 +1,4 @@
+import { isSupportedAudioDataUrl } from "../../../../api/llm/core/audioInput";
 import { IMAGE_REF_PATTERN, isBase64DataUrl } from "../../imageRefs";
 import { parseImageDataUrl } from "./toolResults";
 
@@ -117,7 +118,7 @@ export function summarizeImageRefSource(source) {
     preview: raw ? `${raw.slice(0, 80)}${raw.length > 80 ? "..." : ""}` : ""
   };
 }
-export function buildUserMessageContent(text, images, textFiles = [], imageRefs = []) {
+export function buildUserMessageContent(text, images, textFiles = [], imageRefs = [], audioFiles = []) {
   const content = [];
 
   const textParts = [];
@@ -149,6 +150,12 @@ export function buildUserMessageContent(text, images, textFiles = [], imageRefs 
           ...(IMAGE_REF_PATTERN.test(ref) ? { ref } : {})
         }
       });
+    }
+  }
+
+  for (const audio of audioFiles) {
+    if (isSupportedAudioDataUrl(audio?.dataUrl)) {
+      content.push({ type: "audio", fileName: audio.fileName, dataUrl: audio.dataUrl });
     }
   }
 

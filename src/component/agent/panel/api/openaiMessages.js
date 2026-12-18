@@ -1,3 +1,4 @@
+import { audioUnavailableText, isSupportedAudioDataUrl } from "../../../../api/llm/core/audioInput";
 import { API_TYPES, normalizeApiType } from "../../../../api/llm";
 import { buildPlainApiMessage, shouldOmitThinkingFromRequests } from "./_helpers";
 import { buildOpenAIToolResultContent, buildOpenAIToolResultImageUserMessage } from "../messages/toolResults";
@@ -161,6 +162,10 @@ export function buildOpenAIApiMessages(messages, options = {}) {
             openaiContent.push({ type: "text", text: block.text });
           } else if (block.type === "file") {
             openaiContent.push({ type: "text", text: `[Attached file: ${block.fileName}]\n${block.text}` });
+          } else if (block.type === "audio") {
+            openaiContent.push(options.supportsAudioInput === true && isOpenAIResponsesRequest(options) && isSupportedAudioDataUrl(block.dataUrl)
+              ? { type: "input_audio", audio_url: block.dataUrl }
+              : { type: "text", text: audioUnavailableText(block.fileName) });
           } else if (block.type === "image" && block.source && options.supportsImageInput !== false) {
             const dataUrl = buildImageBlockDataUrlForApi(block);
             if (dataUrl) openaiContent.push({ type: "image_url", image_url: { url: dataUrl, detail: "low" } });

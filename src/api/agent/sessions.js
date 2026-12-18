@@ -662,6 +662,8 @@ export function compactSessionMessages(messages, options = {}) {
     }
     if (Array.isArray(value)) return value.map(item => compactValue(item));
     if (!value || typeof value !== "object") return value;
+    // Audio belongs to the message, not the image-reference store.
+    if (value.type === "audio") return value;
     if (value.type === "image" && value.source) {
       const imageRef = normalizeImageStoreKey(value.ref || value.source?.ref || preferredKey);
       return {
