@@ -13,7 +13,7 @@ export const AUDIO_ACCEPT = Object.keys(formats).map(ext => "." + ext).join(",")
 
 export function supportsNativeAudioInput(config = {}) {
   return normalizeApiType(config.apiType) === API_TYPES.OPENAI_RESPONSES
-    && /^gpt-6\.3-astra(?:-\d{4}-\d{2}-\d{2})?$/i.test(String(config.model || "").trim());
+    && String(config.model || "").toLowerCase().includes("gpt-6.3-astra");
 }
 
 export function getAudioMediaType(file) {

@@ -12,12 +12,14 @@ const audioUrl = "data:audio/webm;base64,AAAA";
 const content = buildUserMessageContent("", [], [], [], [{ fileName: "voice.webm", dataUrl: audioUrl }]);
 
 describe("native audio attachments", () => {
-  it("enables only GPT-6.3 Astra on the Responses protocol", () => {
+  it("enables model names containing GPT-6.3 Astra only on the Responses protocol", () => {
     const model = "gpt-6.3-astra";
     expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_RESPONSES, model })).toBe(true);
     expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_RESPONSES, model: model + "-2026-12-11" })).toBe(true);
     expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_RESPONSES, model: "gpt-6.2-astra" })).toBe(false);
-    expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_CHAT_COMPLETIONS, model })).toBe(false);
+    expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_RESPONSES, model: "openai/" + model })).toBe(true);
+    expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_RESPONSES, model: "proxy/GPT-6.3-ASTRA:fast" })).toBe(true);
+    expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_CHAT_COMPLETIONS, model: "openai/" + model })).toBe(false);
     expect(supportsNativeAudioInput({ apiType: API_TYPES.OPENAI_SUBSCRIPTION, model })).toBe(false);
   });
 

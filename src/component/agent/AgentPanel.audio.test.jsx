@@ -35,7 +35,7 @@ describe("AgentPanel audio input", () => {
         activeLlmModelId: "astra",
         llmModels: [{
           id: "astra", apiType: "openai-responses", baseUrl: "https://example.com/v1",
-          apiKey: "test", model: "gpt-6.3-astra"
+          apiKey: "test", model: "openai/gpt-6.3-astra"
         }]
       }
     });
@@ -60,7 +60,8 @@ describe("AgentPanel audio input", () => {
     expect(mocks.streamChat).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(mocks.streamChat).toHaveBeenCalledTimes(1));
-    const [, messages] = mocks.streamChat.mock.calls[0];
+    const [config, messages] = mocks.streamChat.mock.calls[0];
+    expect(config.model).toBe("openai/gpt-6.3-astra");
     expect(buildResponsesRequestInput(messages, { supportsAudioInput: true }).input.at(-1)).toMatchObject({
       type: "message", role: "user",
       content: [{ type: "input_audio", audio_url: "data:audio/webm;base64,YXVkaW8=" }]
