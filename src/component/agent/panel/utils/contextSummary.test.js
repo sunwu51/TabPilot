@@ -1,4 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { API_TYPES } from "../../../../api/llm/core/config";
+import { buildResponsesRequestInput } from "../../../../api/llm/providers/openai-responses";
+import { buildApiMessages } from "../api/buildApiMessages";
 import {
   buildContextSummaryPrompt,
   buildContextSummaryRequestMessages,
@@ -7,6 +10,7 @@ import {
   CONTEXT_SUMMARY_MAX_OUTPUT_TOKENS,
   CONTEXT_SUMMARY_MAX_TOOL_ARGUMENT_CHARS,
   CONTEXT_SUMMARY_MAX_TOOL_RESULT_CHARS,
+  estimateMessagesTokens,
   findContextSummaryCutIndex,
   formatMessagesForSummary,
   getKeepLastMessagesForContextSummary,
@@ -33,6 +37,37 @@ describe("contextSummary helpers", () => {
     expect(prompt).toContain("总长度不超过 900 个中文字符");
     expect(prompt).toContain("不逐条复述工具调用");
     expect(prompt).toContain("固定格式");
+  });
+
+  it("omits raw audio from summary prompts and their text token estimate", () => {
+    const dataUrl = "data:audio/webm;base64," + "A".repeat(1_400_000);
+    const recording = { role: "user", content: [
+      { type: "text", text: "please listen to the clip" },
+      { type: "audio", fileName: "voice.webm", dataUrl }
+    ] };
+    const messages = [recording, ...makeMessages(24)];
+
+    const prompt = buildContextSummaryPrompt({ messages });
+    expect(prompt).toContain("please listen to the clip");
+    expect(prompt).toContain("[Audio attachment omitted]");
+    expect(prompt).not.toContain("data:audio/");
+    expect(prompt.length).toBeLessThan(3_000);
+    expect(estimateMessagesTokens(messages)).toBeLessThan(1_000);
+    expect(shouldAutoCompactContext({ messages, limitTokens: 128_000 })).toBe(false);
+    expect(shouldAutoCompactContext({ messages, limitTokens: 128_000, contextUsage: { tokens: 125_000 } })).toBe(true);
+
+    // A switch to a text-only provider must not send those bytes in either path.
+    const summaries = buildApiMessages(API_TYPES.ANTHROPIC, [{ role: "user", content: prompt }]);
+    expect(JSON.stringify(summaries)).not.toContain("data:audio/");
+    const fallback = buildApiMessages(API_TYPES.ANTHROPIC, [recording]);
+    expect(JSON.stringify(fallback)).not.toContain("data:audio/");
+
+    const history = buildContextSummaryRequestMessages({ messages, contextSummary: null });
+    const native = buildApiMessages(API_TYPES.OPENAI_RESPONSES, history, { supportsAudioInput: true });
+    expect(buildResponsesRequestInput(native, { supportsAudioInput: true }).input[0].content[1])
+      .toEqual({ type: "input_audio", audio_url: dataUrl });
+    const nativeBlock = { role: "user", content: [{ type: "input_audio", audio_url: dataUrl }] };
+    expect(formatMessagesForSummary([nativeBlock])).toBe("#0 [user]\n[Audio attachment omitted]");
   });
 
   it("builds request messages from summary plus uncovered history", () => {
