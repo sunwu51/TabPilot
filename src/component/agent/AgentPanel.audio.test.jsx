@@ -1,5 +1,5 @@
 /* eslint-disable react/prop-types */
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { resetChromeMock } from "../../../test/setup";
 import { buildResponsesRequestInput } from "../../api/llm/providers/openai-responses";
@@ -40,7 +40,10 @@ describe("AgentPanel audio input", () => {
       }
     });
   });
-  afterEach(cleanup);
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it("stages a selected clip and sends the native audio-only request only on Send", async () => {
     const { container } = render(<AgentPanel />);
@@ -64,4 +67,34 @@ describe("AgentPanel audio input", () => {
     });
     expect(container.querySelector(".chat-user-audio audio")).not.toBeNull();
   });
+  it("stages recorder output through the composer on pointer release without sending", async () => {
+    const stop = vi.fn();
+    vi.stubGlobal("navigator", Object.create(navigator, {
+      permissions: { value: { query: async () => ({ state: "granted" }) } },
+      mediaDevices: { value: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } }
+    }));
+    vi.stubGlobal("MediaRecorder", class {
+      static isTypeSupported(mime) { return mime.startsWith("audio/webm"); }
+      start() { this.state = "recording"; }
+      stop() {
+        this.state = "inactive";
+        queueMicrotask(() => {
+          this.ondataavailable({ data: new Blob(["recorded audio"], { type: "audio/webm" }) });
+          this.onstop();
+        });
+      }
+    });
+    const { container } = render(<AgentPanel />);
+    await screen.findByText("旧消息");
+    const button = await screen.findByRole("button", { name: "按住录音" });
+    await act(async () => fireEvent.pointerDown(button, { button: 0, pointerId: 1 }));
+    expect(button).toHaveClass("is-recording");
+    expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
+    await act(async () => fireEvent.pointerUp(button, { pointerId: 1 }));
+    await screen.findByText(/recording-\d+\.webm/);
+    expect(container.querySelector(".chat-input-audio-item audio")).toHaveAttribute("src", "data:audio/webm;base64,cmVjb3JkZWQgYXVkaW8=");
+    expect(stop).toHaveBeenCalled();
+    expect(mocks.streamChat).not.toHaveBeenCalled();
+  });
+
 });

@@ -659,28 +659,34 @@
 }
 
 .chat-audio-record {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex-wrap: wrap;
+  position: relative;
+  flex: 0 0 auto;
 }
 
 .chat-record-button {
-  border: 1px solid currentColor;
-  padding: 3px 6px;
-  border-radius: 5px;
-  font-size: 12px;
   touch-action: none;
   user-select: none;
 }
 
-.chat-record-button.is-recording,
-.chat-audio-error {
-  color: #b91c1c;
+.chat-record-button.is-recording {
+  color: var(--c-danger);
 }
 
-.chat-audio-error {
+.chat-audio-status {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 8px);
+  z-index: var(--z-popover);
+  width: max-content;
+  max-width: min(190px, 55vw);
+  border: 2px solid var(--c-line);
+  border-radius: var(--r-sm);
+  padding: 5px 8px;
+  background: var(--agent-popover-bg);
+  color: var(--c-fg);
   font-size: 12px;
+  box-shadow: var(--shadow-lg);
+  pointer-events: none;
 }
 
 .chat-input-audio-item,

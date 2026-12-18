@@ -2,6 +2,7 @@
 /* global chrome */
 import { useEffect, useRef, useState } from "react";
 import { tr } from "../../../../i18n";
+import { MicIcon } from "./AgentIcons";
 
 const MAX_RECORDING_MS = 2 * 60 * 1000;
 const recordingFormats = [["audio/webm;codecs=opus", "webm"], ["audio/ogg;codecs=opus", "ogg"], ["audio/mp4", "m4a"]];
@@ -28,6 +29,14 @@ export default function HoldToRecordButton({ disabled, onFile }) {
       active.current = null;
     };
   }, []);
+
+  async function openPermissionPage() {
+    try {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") });
+    } catch {
+      setError("permissionPage");
+    }
+  }
 
   function end(input, discard = false) {
     const capture = active.current;
@@ -56,6 +65,22 @@ export default function HoldToRecordButton({ disabled, onFile }) {
     active.current = capture;
     setStatus("requesting");
     try {
+      // A Chrome side panel cannot show the initial permission prompt.
+      const permission = await navigator.permissions?.query({ name: "microphone" }).catch(() => null);
+      if (active.current !== capture) return;
+      if (permission?.state === "prompt") {
+        active.current = null;
+        setStatus("idle");
+        setError("permission");
+        void openPermissionPage();
+        return;
+      }
+      if (permission?.state === "denied") {
+        active.current = null;
+        setStatus("idle");
+        setError("blocked");
+        return;
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
       if (active.current !== capture) {
         stopTracks(stream);
@@ -97,7 +122,12 @@ export default function HoldToRecordButton({ disabled, onFile }) {
       active.current = null;
       finish(capture, true);
       setStatus("idle");
-      setError(err.name === "NotAllowedError" ? "permission" : "device");
+      if (err.name === "NotAllowedError") {
+        setError("permission");
+        void openPermissionPage();
+      } else {
+        setError("device");
+      }
     }
   }
 
@@ -112,7 +142,9 @@ export default function HoldToRecordButton({ disabled, onFile }) {
     <div className="chat-audio-record">
       <button
         type="button"
-        className={`chat-record-button${status === "recording" ? " is-recording" : ""}`}
+        className={`button button-neutral !text-xs chat-record-button${status === "recording" ? " is-recording" : ""}`}
+        aria-label={label}
+        title={label}
         disabled={disabled}
         onPointerDown={event => {
           if (event.button !== 0 || active.current) return;
@@ -137,14 +169,12 @@ export default function HoldToRecordButton({ disabled, onFile }) {
         onBlur={() => {
           if (typeof active.current?.input === "string") end(active.current.input, true);
         }}
-      >{label}</button>
-      {error === "permission" ? (
-        <button type="button" className="chat-record-button"
-          onClick={() => void chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") })}>
-          {tr("授权麦克风", "Allow microphone")}
-        </button>
-      ) : error && (
-        <span role="status" className="chat-audio-error">{{
+      ><MicIcon /></button>
+      {(status !== "idle" || error) && (
+        <span role="status" className="chat-audio-status">{status !== "idle" ? label : {
+          permission: tr("首次使用，请在新标签页授权，再回来按住录音。", "Allow microphone access in the new tab, then return and hold to record."),
+          blocked: tr("麦克风已被阻止，请在 Chrome 中解除 TabPilot 的麦克风限制。", "Microphone blocked. Allow TabPilot to use the microphone in Chrome settings."),
+          permissionPage: tr("无法打开授权页，请从附件菜单重试。", "Could not open the permission page. Try again from the attachment menu."),
           unsupported: tr("当前浏览器不支持录音，可上传音频文件。", "Recording is unavailable. You can upload an audio file."),
           device: tr("无法录音，请检查麦克风。", "Could not record. Check your microphone."),
           empty: tr("没录到音频，请再按住一会儿。", "No audio captured. Try holding a little longer.")
