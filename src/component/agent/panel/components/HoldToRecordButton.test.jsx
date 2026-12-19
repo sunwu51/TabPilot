@@ -56,7 +56,7 @@ describe("hold to record", () => {
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true, video: false });
     expect(onFile).not.toHaveBeenCalled();
     await act(async () => fireEvent.keyUp(button, { key: " " }));
-    expect(onFile).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/\.webm$/) }));
+    expect(onFile).toHaveBeenCalledWith(expect.objectContaining({ name: expect.stringMatching(/\.webm$/) }), expect.any(Number));
     expect(stopTrack).toHaveBeenCalled();
   });
 

@@ -155,7 +155,10 @@ export function buildUserMessageContent(text, images, textFiles = [], imageRefs 
 
   for (const audio of audioFiles) {
     if (isSupportedAudioDataUrl(audio?.dataUrl)) {
-      content.push({ type: "audio", fileName: audio.fileName, dataUrl: audio.dataUrl });
+      content.push({
+        type: "audio", fileName: audio.fileName, dataUrl: audio.dataUrl,
+        ...(Number.isFinite(audio.durationMs) && audio.durationMs > 0 ? { durationMs: audio.durationMs } : {})
+      });
     }
   }
 

@@ -1,4 +1,5 @@
 /* global chrome */
+import { collectSessionAudioKeys, hasInlineSessionAudio, hydrateSessionAudio, splitSessionAudio } from "./sessionAudio";
 
 const DEFAULT_NEW_SESSION_SYSTEM_PROMPT_KEY = "agent_default_new_session_system_prompt";
 const LAST_ACTIVE_SESSION_ID_KEY = "agent_last_active_session_id";
@@ -238,7 +239,31 @@ function runSessionWrite(task) {
 export async function loadSession(id) {
   const key = `session_${id}`;
   const result = await chrome.storage.local.get({ [key]: { messages: [] } });
-  return result[key].messages;
+  const session = result[key];
+  if (!hasInlineSessionAudio(session.messages) && !hasInlineSessionAudio(session.queuedMessages)) return session.messages;
+  // Migrate only a session that is opened. Re-read under the write lock and keep
+  // the old inline copy if persistence fails (for example, due to storage quota).
+  try {
+    return await runSessionWrite(async () => {
+      const fresh = (await chrome.storage.local.get({ [key]: { messages: [] } }))[key];
+      const writes = {};
+      const messages = splitSessionAudio(id, fresh.messages, writes);
+      const queuedMessages = splitSessionAudio(id, fresh.queuedMessages, writes);
+      if (Object.keys(writes).length) {
+        await chrome.storage.local.set({
+          ...writes,
+          [key]: {
+            ...fresh, messages,
+            ...(queuedMessages !== undefined ? { queuedMessages } : {}),
+            audioKeys: [...new Set([...(fresh.audioKeys || []), ...Object.keys(writes)])]
+          }
+        });
+      }
+      return messages;
+    });
+  } catch {
+    return session.messages;
+  }
 }
 
 /**
@@ -321,7 +346,7 @@ export async function loadHydratedSession(id) {
     loadSession(id),
     loadSessionImageStore(id)
   ]);
-  return hydrateSessionMessages(messages, imageStore);
+  return hydrateSessionAudio(id, hydrateSessionMessages(messages, imageStore));
 }
 
 /**
@@ -364,10 +389,16 @@ async function saveSessionQueuedMessagesUnlocked(id, queuedMessages = []) {
     existingImageStore,
     pruneUnreferencedImageStore: false
   });
+  const audioWrites = {};
+  const session = result[key];
+  const nextQueue = splitSessionAudio(id, normalizeQueuedMessages(compactQueuedMessages), audioWrites, session.audioKeys);
+  const audioKeys = [...new Set([...(session.audioKeys || []), ...Object.keys(audioWrites)])];
   await chrome.storage.local.set({
+    ...audioWrites,
     [key]: {
-      ...result[key],
-      queuedMessages: normalizeQueuedMessages(compactQueuedMessages)
+      ...session,
+      queuedMessages: nextQueue,
+      ...(audioKeys.length ? { audioKeys } : {})
     },
     [imageStoreKey]: imageStore || existingImageStore || {}
   });
@@ -444,15 +475,24 @@ async function saveSessionUnlocked(id, messages, title, options = {}) {
     imageStore,
     fallback: options.nextImageRefIndex ?? result[key]?.nextImageRefIndex
   });
-  const messagesChanged = didMessagesChange(result[key]?.messages, compactMessages);
+  const audioWrites = {};
+  const session = result[key];
+  const storedMessages = splitSessionAudio(id, compactMessages, audioWrites, session.audioKeys);
+  const audioKeys = collectSessionAudioKeys(id, storedMessages, session.queuedMessages);
+  const liveKeys = new Set(audioKeys);
+  const staleAudio = (session.audioKeys || []).filter(audioKey => !liveKeys.has(audioKey));
+  const messagesChanged = didMessagesChange(session.messages, storedMessages);
   await chrome.storage.local.set({
+    ...audioWrites,
     [key]: {
-      ...result[key],
-      messages: compactMessages,
-      nextImageRefIndex
+      ...session,
+      messages: storedMessages,
+      nextImageRefIndex,
+      ...(audioKeys.length || session.audioKeys ? { audioKeys } : {})
     },
     [imageStoreKey]: imageStore || existingImageStore || {}
   });
+  if (staleAudio.length) await chrome.storage.local.remove(staleAudio);
 
   if (title && !entry.manualTitle) entry.title = title;
   if (!entry.startedAt && messages && messages.length > 0) entry.startedAt = Date.now();
@@ -946,8 +986,13 @@ export async function clearSessionKeywords(id) {
  * Delete a session: remove from index and delete stored messages.
  * @param {string} id - session ID
  */
-export async function deleteSession(id) {
+export function deleteSession(id) {
+  return runSessionWrite(() => deleteSessionUnlocked(id));
+}
+
+async function deleteSessionUnlocked(id) {
   const key = `session_${id}`;
+  const session = (await chrome.storage.local.get({ [key]: {} }))[key];
   const lastActiveSessionId = await loadLastActiveSessionId();
   const lastActiveByWindowResult = await chrome.storage.local.get({ [LAST_ACTIVE_SESSION_BY_WINDOW_KEY]: {} });
   const lastActiveByWindow = lastActiveByWindowResult[LAST_ACTIVE_SESSION_BY_WINDOW_KEY];
@@ -962,6 +1007,7 @@ export async function deleteSession(id) {
   const keysToRemove = [
     key,
     getSessionImageStoreKey(id),
+    ...(session.audioKeys || []),
     ...(lastActiveSessionId === id ? [LAST_ACTIVE_SESSION_ID_KEY] : [])
   ];
   await chrome.storage.local.remove(keysToRemove);

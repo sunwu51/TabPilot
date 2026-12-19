@@ -1,3 +1,4 @@
+/* global chrome */
 /* eslint-disable react/prop-types */
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,6 +69,41 @@ describe("AgentPanel audio input", () => {
     });
     expect(container.querySelector(".chat-user-audio audio")).not.toBeNull();
   });
+  it("opens saved history without audio reads and only hydrates for play or a native request", async () => {
+    const urls = ["data:audio/webm;base64,YXVkaW8=", "data:audio/webm;base64,Yg=="];
+    const refs = ["aud_a01", "aud_b02"];
+    const keys = refs.map(ref => `session_audio_a:${ref}`);
+    await chrome.storage.local.set({
+      session_a: { audioKeys: keys, messages: refs.map((audioDataRef, i) => ({
+        role: "user", content: [{ type: "audio", audioDataRef, fileName: `voice-${i}.webm`, durationMs: 2500 }]
+      })) },
+      ...Object.fromEntries(keys.map((key, i) => [key, urls[i]]))
+    });
+    const get = vi.spyOn(chrome.storage.local, "get");
+    const requested = () => get.mock.calls.flatMap(([arg]) => Array.isArray(arg) ? arg : [arg]).filter(arg => keys.includes(arg));
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    const { container } = render(<AgentPanel />);
+    try {
+      const buttons = await screen.findAllByRole("button", { name: "播放音频" });
+      expect(screen.getByText("voice-0.webm · 0:03")).toBeInTheDocument();
+      expect(requested()).toEqual([]);
+      fireEvent.click(buttons[0]);
+      await waitFor(() => expect(container.querySelector(".chat-user-audio audio")).toHaveAttribute("src", urls[0]));
+      expect(requested()).toEqual([keys[0]]);
+      const input = container.querySelector("textarea");
+      fireEvent.change(input, { target: { value: "请总结刚才两段录音" } });
+      fireEvent.click(screen.getByRole("button", { name: "发送" }));
+      await waitFor(() => expect(mocks.streamChat).toHaveBeenCalledTimes(1));
+      const request = buildResponsesRequestInput(mocks.streamChat.mock.calls[0][1], { supportsAudioInput: true });
+      expect(request.input.flatMap(message => message.content || []).filter(block => block.type === "input_audio"))
+        .toEqual(urls.map(audio_url => ({ type: "input_audio", audio_url })));
+      expect(JSON.stringify(request)).not.toMatch(/audioDataRef|aud_a01|aud_b02/);
+    } finally {
+      get.mockRestore();
+      play.mockRestore();
+    }
+  });
+
   it("stages recorder output through the composer on pointer release without sending", async () => {
     const stop = vi.fn();
     vi.stubGlobal("navigator", Object.create(navigator, {

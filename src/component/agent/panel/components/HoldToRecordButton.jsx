@@ -14,7 +14,10 @@ function stopTracks(stream) {
 function finish(capture, discard) {
   capture.discard ||= discard;
   clearTimeout(capture.timer);
-  if (capture.recorder?.state === "recording") capture.recorder.stop();
+  if (capture.recorder?.state === "recording") {
+    capture.stoppedAt = performance.now();
+    capture.recorder.stop();
+  }
   stopTracks(capture.stream);
 }
 
@@ -112,8 +115,10 @@ export default function HoldToRecordButton({ disabled, onFile }) {
           setError("empty");
           return;
         }
-        onFile(new File(chunks, `recording-${Date.now()}.${ext}`, { type: mimeType }));
+        onFile(new File(chunks, `recording-${Date.now()}.${ext}`, { type: mimeType }),
+          Math.max(1, Math.round(capture.stoppedAt - capture.startedAt || 1)));
       };
+      capture.startedAt = performance.now();
       recorder.start();
       setStatus("recording");
       capture.timer = setTimeout(() => end(input), MAX_RECORDING_MS);

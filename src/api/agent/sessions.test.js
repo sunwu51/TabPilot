@@ -1,3 +1,4 @@
+/* global chrome */
 import { describe, expect, it, vi } from "vitest";
 import {
   clearSessionKeywords,
@@ -32,6 +33,26 @@ import {
 import { resetChromeMock } from "../../../test/setup";
 
 describe("sessions storage", () => {
+  it("migrates inline audio on open, preserves exact bytes, and removes it on session deletion", async () => {
+    const dataUrl = "data:audio/webm;base64,YXVkaW8=";
+    const block = { type: "audio", fileName: "voice.webm", dataUrl, durationMs: 1000 };
+    resetChromeMock({
+      sessions_index: [{ id: "a", title: "A" }],
+      session_a: { messages: [{ role: "user", content: [block] }] }
+    });
+    const migrated = await loadSession("a");
+    const ref = migrated[0].content[0].audioDataRef;
+    const key = `session_audio_a:${ref}`;
+    expect(migrated[0].content[0]).toEqual({
+      type: "audio", audioDataRef: ref, fileName: "voice.webm", mediaType: "audio/webm", durationMs: 1000
+    });
+    expect(JSON.stringify((await chrome.storage.local.get("session_a")).session_a)).not.toContain(dataUrl);
+    expect((await chrome.storage.local.get(key))[key]).toBe(dataUrl);
+    expect((await loadHydratedSession("a"))[0].content[0].dataUrl).toBe(dataUrl);
+    await deleteSession("a");
+    expect((await chrome.storage.local.get(key))[key]).toBeUndefined();
+  });
+
   it("generates session IDs with timestamp and random suffix", () => {
     vi.spyOn(Date, "now").mockReturnValue(123456);
     vi.spyOn(Math, "random").mockReturnValue(0.5);

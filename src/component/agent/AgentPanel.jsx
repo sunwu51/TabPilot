@@ -191,6 +191,7 @@ import {
   summarizeImageRefCache,
   buildUserMessageContent
 } from "./panel/messages/userMessage";
+import { hydrateSessionAudio } from "../../api/agent/sessionAudio";
 import { AUDIO_ACCEPT, getAudioMediaType, isSupportedAudioDataUrl, MAX_AUDIO_FILE_MIB, supportsNativeAudioInput, userMessageHasAudio } from "../../api/llm/core/audioInput";
 import { audioFileToAttachmentItem } from "./panel/input/audioAttachment";
 import HoldToRecordButton from "./panel/components/HoldToRecordButton";
@@ -382,7 +383,7 @@ function buildRewindRestoredAttachments(target) {
   if (Array.isArray(target?.content)) {
     for (const block of target.content) {
       if (block.type === "audio" && isSupportedAudioDataUrl(block.dataUrl)) {
-        restoredAttachments.push({ id: createRestoredAttachmentId(), type: "audio", dataUrl: block.dataUrl, fileName: block.fileName });
+        restoredAttachments.push({ id: createRestoredAttachmentId(), type: "audio", dataUrl: block.dataUrl, fileName: block.fileName, durationMs: block.durationMs });
       } else if (block.type === "file") {
         restoredAttachments.push({
           id: createRestoredAttachmentId(),
@@ -3087,7 +3088,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
           await autoSave(targetSessionId, nextMessages);
         }
         return await new Promise((resolve, reject) => {
-          void runConversation(config, targetSessionId, nextMessages, runId, { resolve, reject });
+          void runConversation(config, targetSessionId, nextMessages, runId, { resolve, reject }).catch(reject);
         });
       }
     });
@@ -3184,11 +3185,14 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       return false;
     }
     const hydratedQueuedMsg = await hydrateQueuedMessageForSession(targetSessionId, queuedMsg);
+    // Keep bytes available while the message transitions from queue to history.
+    const readyMsg = await loadAudioBeforeEditing(targetSessionId, hydratedQueuedMsg);
+    if (!readyMsg) return false;
     setSessionRuntime(targetSessionId, { loading: true, abort: null });
     await saveSessionQueuedMessages(targetSessionId, remaining);
     setSessionQueuedMessages(targetSessionId, remaining);
     const userMsg = {
-      ...hydratedQueuedMsg,
+      ...readyMsg,
       sentAt: Date.now()
     };
     delete userMsg.id;
@@ -3390,12 +3394,17 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       contextSummary: activeContextSummary,
       messages: conversationMessages
     });
+    const supportsAudio = supportsNativeAudioInput(config);
+    const withAudio = supportsAudio
+      ? await hydrateSessionAudio(targetSessionId, compactedConversationMessages)
+      : compactedConversationMessages;
+    if (!isCurrentRun(targetSessionId, runId)) return;
     const requestConversationMessages = hydrateStoredImageRefsInMessages(
       targetSessionId,
-      attachKnownImageRefsToMessages(targetSessionId, compactedConversationMessages)
+      attachKnownImageRefsToMessages(targetSessionId, withAudio)
     );
     const apiConversationMessages = buildApiMessages(config.apiType, requestConversationMessages, {
-      supportsAudioInput: supportsNativeAudioInput(config),
+      supportsAudioInput: supportsAudio,
       supportsImageInput: config.supportsImageInput === true,
       supportsToolImageInput: config.supportsToolImageInput === true,
       omitThinkingFromRequests: config.omitThinkingFromRequests === true,
@@ -4019,7 +4028,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     if (files.length > 0) void handleAudioFiles(files);
   }
 
-  async function handleAudioFiles(files) {
+  async function handleAudioFiles(files, durationMs) {
     if (!supportsAudioInput) {
       showAudioModelError();
       return;
@@ -4028,7 +4037,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     const newItems = [];
     for (const file of files) {
       try {
-        newItems.push(await audioFileToAttachmentItem(file));
+        newItems.push(await audioFileToAttachmentItem(file, durationMs));
       } catch (error) {
         const reason = {
           unsupported: tr("仅支持 WAV、MP3、M4A、WebM 和 Ogg", "Use WAV, MP3, M4A, WebM or Ogg"),
@@ -4234,17 +4243,18 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     // resurrect orphan entries via the existingImageStore clone path. Pair
     // with nextImageRefIndex: 1 to restart ref allocation at img_1.
     await chrome.storage.local.remove(`session_${currentSessionId}_images`);
+    await saveSessionQueuedMessages(currentSessionId, []);
     const currentSessionEntry = sessions.find(s => s.id === currentSessionId);
     if (currentSessionEntry?.manualTitle) {
       const preservedTitle = String(sessionTitle || "").trim() || newConversationTitle;
       setSessionTitle(await updateSessionTitle(currentSessionId, preservedTitle));
       await saveSession(currentSessionId, [], preservedTitle, { nextImageRefIndex: 1 });
-      await saveSessionMeta(currentSessionId, { plans: [], contextSummary: null, queuedMessages: [] });
+      await saveSessionMeta(currentSessionId, { plans: [], contextSummary: null });
       await clearSessionKeywords(currentSessionId);
     } else {
       setSessionTitle(await resetSessionTitle(currentSessionId, newConversationTitle));
       await saveSession(currentSessionId, [], newConversationTitle, { nextImageRefIndex: 1 });
-      await saveSessionMeta(currentSessionId, { plans: [], contextSummary: null, queuedMessages: [] });
+      await saveSessionMeta(currentSessionId, { plans: [], contextSummary: null });
       await clearSessionKeywords(currentSessionId);
     }
     setSessions(await listSessions());
@@ -4658,7 +4668,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
   /**
    * Truncate history to messages before this user message; put that message text in the input for editing.
    */
-  function handleRewindToUserMessage(index) {
+  async function handleRewindToUserMessage(index) {
     const currentSessionId = activeSessionIdRef.current;
     if (!currentSessionId || typeof index !== "number" || index < 0) return;
 
@@ -4670,7 +4680,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
 
     // For multimodal messages, extract text blocks and attachments; for plain string, use as-is
     let text = "";
-    const restoredAttachments = buildRewindRestoredAttachments(target);
+    const hydratedTarget = await loadAudioBeforeEditing(currentSessionId, target);
+    if (!hydratedTarget || activeSessionIdRef.current !== currentSessionId || getSessionMessages(currentSessionId)[index] !== target) return;
+    const restoredAttachments = buildRewindRestoredAttachments(hydratedTarget);
 
     if (Array.isArray(target.content)) {
       const textBlock = target.content.find(b => b.type === "text");
@@ -4787,6 +4799,20 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     return merged;
   }
 
+  async function loadAudioBeforeEditing(id, message) {
+    try {
+      const [ready] = await hydrateSessionAudio(id, [message]);
+      if (Array.isArray(ready?.content) && ready.content.some(block =>
+        block?.type === "audio" && block.audioDataRef && !isSupportedAudioDataUrl(block.dataUrl))) {
+        throw new Error("Missing audio attachment");
+      }
+      return ready;
+    } catch {
+      toast.error(tr("无法读取历史音频，未更改消息", "Could not read saved audio. Message unchanged."));
+      return null;
+    }
+  }
+
   async function recallQueuedMessageToComposer() {
     const currentSessionId = activeSessionIdRef.current;
     if (!currentSessionId) return;
@@ -4796,8 +4822,10 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
       : getSessionQueuedMessages(currentSessionId);
     if (!queuedMsg) return;
     const hydratedQueuedMsg = await hydrateQueuedMessageForSession(currentSessionId, queuedMsg);
-    const text = getQueuedMessageText(hydratedQueuedMsg);
-    const restoredAttachments = buildRewindRestoredAttachments(hydratedQueuedMsg);
+    const readyMsg = await loadAudioBeforeEditing(currentSessionId, hydratedQueuedMsg);
+    if (!readyMsg || activeSessionIdRef.current !== currentSessionId) return;
+    const text = getQueuedMessageText(readyMsg);
+    const restoredAttachments = buildRewindRestoredAttachments(readyMsg);
     const existingInput = String(input || "").trim();
     setInput(existingInput ? `${existingInput}\n\n${text}` : text);
     if (restoredAttachments.length > 0) {
@@ -5388,7 +5416,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
               </div>
               <div className="chat-input-actions-right">
                 {supportsAudioInput && !pendingApproval && (
-                  <HoldToRecordButton key={sessionId} onFile={file => void handleAudioFiles([file])} />
+                  <HoldToRecordButton key={sessionId} onFile={(file, durationMs) => void handleAudioFiles([file], durationMs)} />
                 )}
                 <div className="chat-attach-wrapper" ref={attachWrapperRef}>
                   <Button variant="neutral" className="!text-xs chat-attach-btn" onPress={toggleAttachMenu} isDisabled={!!pendingApproval} aria-label={tr("添加附件", "Attach")}><AttachIcon /></Button>
