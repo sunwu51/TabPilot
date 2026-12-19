@@ -3,6 +3,12 @@ import { isSupportedAudioDataUrl } from "../llm/core/audioInput";
 
 const refsByBlock = new WeakMap();
 const isAudioRef = ref => typeof ref === "string" && /^aud_[0-9a-f-]+$/.test(ref);
+// Accept the first dev build's flat reference until its sessions are upgraded.
+export function getSessionAudioRef(block) {
+  const ref = block?.source?.type === "session_audio" ? block.source.ref : block?.audioDataRef;
+  return isAudioRef(ref) ? ref : "";
+}
+
 export const getSessionAudioKey = (id, ref) => `session_audio_${id}:${ref}`;
 
 function mapAudio(messages, mapBlock) {
@@ -15,36 +21,45 @@ function mapAudio(messages, mapBlock) {
 export function splitSessionAudio(id, messages, writes, existingKeys = []) {
   const existing = new Set(existingKeys);
   return mapAudio(messages, block => {
-    if (!isSupportedAudioDataUrl(block.dataUrl)) return block;
-    const ref = (isAudioRef(block.audioDataRef) && block.audioDataRef)
-      || refsByBlock.get(block) || `aud_${globalThis.crypto.randomUUID()}`;
+    const hasData = isSupportedAudioDataUrl(block.dataUrl);
+    const existingRef = getSessionAudioRef(block);
+    if (!hasData && (!existingRef || block.source?.type === "session_audio")) return block;
+    const ref = existingRef || refsByBlock.get(block) || `aud_${globalThis.crypto.randomUUID()}`;
     refsByBlock.set(block, ref);
-    const { dataUrl, ...metadata } = block;
+    const { dataUrl, mediaType, ...metadata } = block;
+    delete metadata.audioDataRef;
     const key = getSessionAudioKey(id, ref);
-    if (!existing.has(key)) writes[key] = dataUrl;
-    return { ...metadata, audioDataRef: ref, mediaType: dataUrl.slice(5, dataUrl.indexOf(";")) };
+    if (hasData && !existing.has(key)) writes[key] = dataUrl;
+    const media_type = hasData ? dataUrl.slice(5, dataUrl.indexOf(";")) : mediaType;
+    return {
+      ...metadata,
+      source: { type: "session_audio", ref, ...(media_type ? { media_type } : {}) }
+    };
   });
 }
 
 export function collectSessionAudioKeys(id, messages, queuedMessages) {
   const keys = new Set();
   for (const batch of [messages, queuedMessages]) mapAudio(batch, block => {
-    if (isAudioRef(block.audioDataRef)) keys.add(getSessionAudioKey(id, block.audioDataRef));
+    const ref = getSessionAudioRef(block);
+    if (ref) keys.add(getSessionAudioKey(id, ref));
     return block;
   });
   return [...keys];
 }
 
-export function hasInlineSessionAudio(messages) {
+export function needsSessionAudioMigration(messages) {
   return Array.isArray(messages) && messages.some(message =>
     Array.isArray(message?.content) && message.content.some(block =>
-      block?.type === "audio" && isSupportedAudioDataUrl(block.dataUrl)));
+      block?.type === "audio" && (isSupportedAudioDataUrl(block.dataUrl)
+        || (block.source?.type !== "session_audio" && isAudioRef(block.audioDataRef)))));
 }
 
 export async function readSessionAudio(id, block) {
   if (isSupportedAudioDataUrl(block?.dataUrl)) return block.dataUrl;
-  if (!id || !isAudioRef(block?.audioDataRef)) return "";
-  const key = getSessionAudioKey(id, block.audioDataRef);
+  const ref = getSessionAudioRef(block);
+  if (!id || !ref) return "";
+  const key = getSessionAudioKey(id, ref);
   const stored = (await chrome.storage.local.get(key))[key];
   return isSupportedAudioDataUrl(stored) ? stored : "";
 }
@@ -52,16 +67,18 @@ export async function readSessionAudio(id, block) {
 export async function hydrateSessionAudio(id, messages) {
   const keys = new Set();
   mapAudio(messages, block => {
-    if (!isSupportedAudioDataUrl(block.dataUrl) && isAudioRef(block.audioDataRef)) {
-      keys.add(getSessionAudioKey(id, block.audioDataRef));
+    const ref = getSessionAudioRef(block);
+    if (!isSupportedAudioDataUrl(block.dataUrl) && ref) {
+      keys.add(getSessionAudioKey(id, ref));
     }
     return block;
   });
   if (!id || !keys.size) return messages;
   const stored = await chrome.storage.local.get([...keys]);
   return mapAudio(messages, block => {
-    if (!isAudioRef(block.audioDataRef) || isSupportedAudioDataUrl(block.dataUrl)) return block;
-    const dataUrl = stored[getSessionAudioKey(id, block.audioDataRef)];
+    const ref = getSessionAudioRef(block);
+    if (!ref || isSupportedAudioDataUrl(block.dataUrl)) return block;
+    const dataUrl = stored[getSessionAudioKey(id, ref)];
     return isSupportedAudioDataUrl(dataUrl) ? { ...block, dataUrl } : block;
   });
 }

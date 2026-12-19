@@ -41,10 +41,10 @@ describe("sessions storage", () => {
       session_a: { messages: [{ role: "user", content: [block] }] }
     });
     const migrated = await loadSession("a");
-    const ref = migrated[0].content[0].audioDataRef;
+    const ref = migrated[0].content[0].source.ref;
     const key = `session_audio_a:${ref}`;
     expect(migrated[0].content[0]).toEqual({
-      type: "audio", audioDataRef: ref, fileName: "voice.webm", mediaType: "audio/webm", durationMs: 1000
+      type: "audio", source: { type: "session_audio", ref, media_type: "audio/webm" }, fileName: "voice.webm", durationMs: 1000
     });
     expect(JSON.stringify((await chrome.storage.local.get("session_a")).session_a)).not.toContain(dataUrl);
     expect((await chrome.storage.local.get(key))[key]).toBe(dataUrl);

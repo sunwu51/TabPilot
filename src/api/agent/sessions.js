@@ -1,5 +1,5 @@
 /* global chrome */
-import { collectSessionAudioKeys, hasInlineSessionAudio, hydrateSessionAudio, splitSessionAudio } from "./sessionAudio";
+import { collectSessionAudioKeys, needsSessionAudioMigration, hydrateSessionAudio, splitSessionAudio } from "./sessionAudio";
 
 const DEFAULT_NEW_SESSION_SYSTEM_PROMPT_KEY = "agent_default_new_session_system_prompt";
 const LAST_ACTIVE_SESSION_ID_KEY = "agent_last_active_session_id";
@@ -240,25 +240,27 @@ export async function loadSession(id) {
   const key = `session_${id}`;
   const result = await chrome.storage.local.get({ [key]: { messages: [] } });
   const session = result[key];
-  if (!hasInlineSessionAudio(session.messages) && !hasInlineSessionAudio(session.queuedMessages)) return session.messages;
+  if (!needsSessionAudioMigration(session.messages) && !needsSessionAudioMigration(session.queuedMessages)) return session.messages;
   // Migrate only a session that is opened. Re-read under the write lock and keep
   // the old inline copy if persistence fails (for example, due to storage quota).
   try {
     return await runSessionWrite(async () => {
       const fresh = (await chrome.storage.local.get({ [key]: { messages: [] } }))[key];
-      const writes = {};
-      const messages = splitSessionAudio(id, fresh.messages, writes);
-      const queuedMessages = splitSessionAudio(id, fresh.queuedMessages, writes);
-      if (Object.keys(writes).length) {
-        await chrome.storage.local.set({
-          ...writes,
-          [key]: {
-            ...fresh, messages,
-            ...(queuedMessages !== undefined ? { queuedMessages } : {}),
-            audioKeys: [...new Set([...(fresh.audioKeys || []), ...Object.keys(writes)])]
-          }
-        });
+      if (!needsSessionAudioMigration(fresh.messages) && !needsSessionAudioMigration(fresh.queuedMessages)) {
+        return fresh.messages;
       }
+      const writes = {};
+      const messages = splitSessionAudio(id, fresh.messages, writes, fresh.audioKeys);
+      const queuedMessages = splitSessionAudio(id, fresh.queuedMessages, writes, fresh.audioKeys);
+      await chrome.storage.local.set({
+        ...writes,
+        [key]: {
+          ...fresh,
+          messages,
+          ...(queuedMessages !== undefined ? { queuedMessages } : {}),
+          audioKeys: [...new Set([...(fresh.audioKeys || []), ...collectSessionAudioKeys(id, messages, queuedMessages)])]
+        }
+      });
       return messages;
     });
   } catch {

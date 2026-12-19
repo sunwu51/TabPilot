@@ -75,7 +75,7 @@ describe("AgentPanel audio input", () => {
     const keys = refs.map(ref => `session_audio_a:${ref}`);
     await chrome.storage.local.set({
       session_a: { audioKeys: keys, messages: refs.map((audioDataRef, i) => ({
-        role: "user", content: [{ type: "audio", audioDataRef, fileName: `voice-${i}.webm`, durationMs: 2500 }]
+        role: "user", content: [{ type: "audio", ...(i === 0 ? { audioDataRef, mediaType: "audio/webm" } : { source: { type: "session_audio", ref: audioDataRef, media_type: "audio/webm" } }), fileName: `voice-${i}.webm`, durationMs: 2500 }]
       })) },
       ...Object.fromEntries(keys.map((key, i) => [key, urls[i]]))
     });
@@ -97,7 +97,7 @@ describe("AgentPanel audio input", () => {
       const request = buildResponsesRequestInput(mocks.streamChat.mock.calls[0][1], { supportsAudioInput: true });
       expect(request.input.flatMap(message => message.content || []).filter(block => block.type === "input_audio"))
         .toEqual(urls.map(audio_url => ({ type: "input_audio", audio_url })));
-      expect(JSON.stringify(request)).not.toMatch(/audioDataRef|aud_a01|aud_b02/);
+      expect(JSON.stringify(request)).not.toMatch(/audioDataRef|session_audio|aud_a01|aud_b02/);
     } finally {
       get.mockRestore();
       play.mockRestore();

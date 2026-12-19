@@ -191,7 +191,7 @@ import {
   summarizeImageRefCache,
   buildUserMessageContent
 } from "./panel/messages/userMessage";
-import { hydrateSessionAudio } from "../../api/agent/sessionAudio";
+import { getSessionAudioRef, hydrateSessionAudio } from "../../api/agent/sessionAudio";
 import { AUDIO_ACCEPT, getAudioMediaType, isSupportedAudioDataUrl, MAX_AUDIO_FILE_MIB, supportsNativeAudioInput, userMessageHasAudio } from "../../api/llm/core/audioInput";
 import { audioFileToAttachmentItem } from "./panel/input/audioAttachment";
 import HoldToRecordButton from "./panel/components/HoldToRecordButton";
@@ -4803,7 +4803,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     try {
       const [ready] = await hydrateSessionAudio(id, [message]);
       if (Array.isArray(ready?.content) && ready.content.some(block =>
-        block?.type === "audio" && block.audioDataRef && !isSupportedAudioDataUrl(block.dataUrl))) {
+        block?.type === "audio" && getSessionAudioRef(block) && !isSupportedAudioDataUrl(block.dataUrl))) {
         throw new Error("Missing audio attachment");
       }
       return ready;

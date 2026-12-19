@@ -13,7 +13,7 @@ import { uploadSessionImage } from "../../api/supabase/images";
 import { createSupabaseSignedUrl } from "../../api/supabase/storage";
 import toast from "react-hot-toast";
 
-import { readSessionAudio } from "../../api/agent/sessionAudio";
+import { getSessionAudioRef, readSessionAudio } from "../../api/agent/sessionAudio";
 import { isSupportedAudioDataUrl } from "../../api/llm/core/audioInput";
 import { tr } from "../../i18n";
 let activeSpeechController = null;
@@ -24,7 +24,8 @@ function UserAudio({ block, sessionId }) {
   const [status, setStatus] = useState("");
   const player = useRef(null);
   const inline = isSupportedAudioDataUrl(block.dataUrl) ? block.dataUrl : "";
-  const src = inline || (loaded?.sessionId === sessionId && loaded?.ref === block.audioDataRef ? loaded.url : "");
+  const audioRef = getSessionAudioRef(block);
+  const src = inline || (loaded?.sessionId === sessionId && loaded?.ref === audioRef ? loaded.url : "");
   const seconds = block.durationMs > 0 ? Math.max(1, Math.round(block.durationMs / 1000)) : null;
 
   useEffect(() => {
@@ -36,7 +37,7 @@ function UserAudio({ block, sessionId }) {
     try {
       const url = await readSessionAudio(sessionId, block);
       if (!url) throw new Error("Missing audio attachment");
-      setLoaded({ sessionId, ref: block.audioDataRef, url });
+      setLoaded({ sessionId, ref: audioRef, url });
       setStatus("");
     } catch {
       setStatus("error");
@@ -442,8 +443,8 @@ function UserMultimodalContent({
             </div>
           );
         }
-        if (block.type === "audio" && (block.audioDataRef || isSupportedAudioDataUrl(block.dataUrl))) {
-          return <UserAudio key={block.audioDataRef || index} block={block} sessionId={sessionId} />;
+        if (block.type === "audio" && (getSessionAudioRef(block) || isSupportedAudioDataUrl(block.dataUrl))) {
+          return <UserAudio key={getSessionAudioRef(block) || index} block={block} sessionId={sessionId} />;
         }
         if (block.type === "image" && block.source) {
           const dataUrl = block.source.type === "session_image"
