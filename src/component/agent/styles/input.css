@@ -367,12 +367,14 @@
 .chat-composer-actions {
   container: composer-actions / inline-size;
   flex-wrap: nowrap;
+  column-gap: 0;
 }
 
 .chat-composer-actions .chat-input-actions-left {
   flex: 1 1 auto;
   min-width: 0;
   flex-wrap: nowrap;
+  padding-inline-end: 8px;
 }
 
 .chat-composer-actions .chat-input-actions-right {
@@ -396,9 +398,16 @@
 
 @container composer-actions (max-width: 350px) {
   .chat-composer-actions .chat-input-actions-left {
-    gap: 4px;
+    gap: 2px;
+    padding-inline-end: 4px;
   }
 
+  .chat-composer-actions .chat-input-actions-right {
+    gap: 2px;
+  }
+}
+
+@container composer-actions (max-width: 330px) {
   .chat-composer-actions .chat-tool-trigger {
     min-inline-size: 0;
     padding-inline: 7px !important;
