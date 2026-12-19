@@ -61,7 +61,7 @@ It combines practical tab management with browser-aware AI tools — without mak
 
 ### Audio input (GPT-6.3 Astra)
 
-Select `gpt-6.3-astra` with the **OpenAI Responses** protocol. In the Assistant, choose **Attach → Audio file** (or drag in a WAV, MP3, M4A, WebM or Ogg file up to 10 MiB). You can also hold the **microphone icon**, then release to attach a clip of up to 2 minutes. On first use, allow the microphone in the page that opens, then return and hold the icon again. You can also open that page via **Attach → Allow microphone**.
+Select `gpt-6.3-astra` with the **OpenAI Responses** protocol. In the Assistant, choose **Attach → Audio** (or drag in a WAV, MP3, M4A, WebM or Ogg file up to 10 MiB). You can also hold the **microphone icon**, then release to attach a clip of up to 2 minutes. On first use, allow the microphone in the page that opens, then return and hold the icon again.
 
 Preview or remove the clip before sending. TabPilot sends the original audio to your configured Responses provider only when you send the message; it does not transcribe it first. Raw audio is not embedded in Markdown exports or shares. Other protocols, including the OpenAI subscription connector, are not enabled for this feature.
 

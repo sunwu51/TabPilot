@@ -148,7 +148,7 @@ import {
   buildRecallMemoryCommandPrompt
 } from "./panel/input/slashCommand";
 import { buildMemoryContext } from "./panel/memory/autoMemory";
-import { AttachIcon, ClearIcon, ExportIcon, HistoryIcon, ImageFileIcon, NewChatIcon, PencilIcon, ScheduleIcon, SystemIcon, TextFileIcon } from "./panel/components/AgentIcons";
+import { AttachIcon, AudioFileIcon, ClearIcon, ExportIcon, HistoryIcon, ImageFileIcon, NewChatIcon, PencilIcon, ScheduleIcon, SystemIcon, TextFileIcon } from "./panel/components/AgentIcons";
 import ModelQuickSettings from "./panel/components/ModelQuickSettings";
 import {
   getActiveTabMentionState,
@@ -5435,14 +5435,9 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                         <button onClick={() => { imageInputRef.current?.click(); setShowAttachMenu(false); }}><ImageFileIcon />{t("imageAttachment")}</button>
                       )}
                       {supportsAudioInput && (
-                        <>
-                          <button type="button" onClick={() => { audioInputRef.current?.click(); setShowAttachMenu(false); }}>
-                            {tr("音频文件", "Audio file")}
-                          </button>
-                          <button type="button" onClick={() => { void chrome.tabs.create({ url: chrome.runtime.getURL("microphone.html") }); setShowAttachMenu(false); }}>
-                            {tr("授权麦克风", "Allow microphone")}
-                          </button>
-                        </>
+                        <button type="button" onClick={() => { audioInputRef.current?.click(); setShowAttachMenu(false); }}>
+                          <AudioFileIcon />{tr("音频", "Audio")}
+                        </button>
                       )}
                       <button onClick={() => { textInputRef.current?.click(); setShowAttachMenu(false); }}><TextFileIcon />{t("textFileAttachment")}</button>
                     </div>

@@ -50,10 +50,12 @@ describe("AgentPanel audio input", () => {
     const { container } = render(<AgentPanel />);
     await screen.findByRole("button", { name: "按住录音" });
     fireEvent.click(screen.getByRole("button", { name: "添加附件" }));
-    expect(screen.getByRole("button", { name: "音频文件" })).toBeInTheDocument();
+    const audioOption = screen.getByRole("button", { name: "音频" });
+    expect(audioOption.querySelector("svg")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "授权麦克风" })).not.toBeInTheDocument();
     const input = container.querySelector('input[accept*="audio/webm"]');
     const click = vi.spyOn(input, "click");
-    fireEvent.click(screen.getByRole("button", { name: "音频文件" }));
+    fireEvent.click(screen.getByRole("button", { name: "音频" }));
     expect(click).toHaveBeenCalled();
     fireEvent.change(input, { target: { files: [new File(["audio"], "voice.webm", { type: "audio/webm" })] } });
     await screen.findByText("voice.webm");

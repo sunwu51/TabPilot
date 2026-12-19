@@ -138,6 +138,15 @@ export function AttachIcon({ size = 15 }) {
   );
 }
 
+export function AudioFileIcon() {
+  return (
+    <Icon size={15}>
+      <rect className="tb-fill-purple" x="3" y="4.5" width="18" height="15" rx="3" />
+      <path d="M6.5 11v2m3.7-4v6m3.6-8v10m3.7-6v2" />
+    </Icon>
+  );
+}
+
 // eslint-disable-next-line react/prop-types
 export function ImageFileIcon({ size = 15 }) {
   return (
