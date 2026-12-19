@@ -60,6 +60,50 @@ describe("hold to record", () => {
     expect(stopTrack).toHaveBeenCalled();
   });
 
+
+  it("meters the same capture stream and stops the live meter on release", async () => {
+    const captured = stream();
+    getUserMedia.mockResolvedValue(captured);
+    let sample = 0;
+    const analyser = { fftSize: 0, getFloatTimeDomainData: vi.fn(values => values.fill(sample)) };
+    const source = { connect: vi.fn(), disconnect: vi.fn() };
+    const createMediaStreamSource = vi.fn(() => source);
+    const close = vi.fn().mockResolvedValue();
+    vi.stubGlobal("AudioContext", class {
+      state = "running";
+      createAnalyser() { return analyser; }
+      createMediaStreamSource = createMediaStreamSource;
+      close = close;
+    });
+    const onFile = vi.fn();
+    const { container } = render(<HoldToRecordButton onFile={onFile} />);
+    const button = screen.getByRole("button");
+    vi.useFakeTimers();
+    try {
+      await act(async () => fireEvent.pointerDown(button, { button: 0, pointerId: 1 }));
+      expect(createMediaStreamSource).toHaveBeenCalledWith(captured);
+      expect(source.connect).toHaveBeenCalledWith(analyser);
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      const lastBar = () => container.querySelector(".chat-recording-bars span:last-child");
+      act(() => vi.advanceTimersByTime(55));
+      expect(lastBar()).toHaveStyle({ height: "3px" });
+      sample = 0.2;
+      act(() => vi.advanceTimersByTime(1100));
+      expect(parseInt(lastBar().style.height)).toBeGreaterThan(3);
+      expect(container.querySelector(".chat-recording-time")).toHaveTextContent("0:01");
+      await act(async () => fireEvent.pointerUp(button, { pointerId: 1 }));
+      expect(lastBar()).toBeNull();
+      expect(onFile).toHaveBeenCalledTimes(1);
+      expect(source.disconnect).toHaveBeenCalledTimes(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      const calls = analyser.getFloatTimeDomainData.mock.calls.length;
+      act(() => vi.advanceTimersByTime(110));
+      expect(analyser.getFloatTimeDomainData).toHaveBeenCalledTimes(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("uses the toolbar style and captures a mouse hold without changing button size or label content", async () => {
     getUserMedia.mockResolvedValue(stream());
     const onFile = vi.fn();

@@ -689,6 +689,49 @@
   pointer-events: none;
 }
 
+
+.chat-recording-waveform {
+  width: min(204px, 59vw);
+  max-width: none;
+  padding: 7px 9px;
+}
+
+.chat-recording-waveform-heading,
+.chat-recording-bars {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.chat-recording-waveform-heading {
+  gap: 6px;
+}
+
+.chat-recording-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: var(--c-danger, #d95359);
+}
+
+.chat-recording-time {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-recording-bars {
+  height: 29px;
+  margin-top: 3px;
+}
+
+.chat-recording-bars > span {
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: 3px;
+  background: var(--c-danger, #d95359);
+}
+
 .chat-input-audio-item,
 .chat-user-audio {
   display: flex;
