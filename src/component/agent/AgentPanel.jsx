@@ -5409,7 +5409,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                 {t("context")}: {displayContextUsageText}
               </span>
             </div>
-            <div className="chat-input-actions">
+            <div className="chat-input-actions chat-composer-actions">
               <div className="chat-input-actions-left">
                 <input ref={audioInputRef} type="file" accept={AUDIO_ACCEPT} multiple hidden onChange={handleAudioFileSelect} />
                 <input ref={imageInputRef} type="file" accept="image/*" multiple style={{ display: "none" }} onChange={handleImageFileSelect} />

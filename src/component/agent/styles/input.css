@@ -363,6 +363,66 @@
   margin-left: auto;
 }
 
+
+.chat-composer-actions {
+  container: composer-actions / inline-size;
+  flex-wrap: nowrap;
+}
+
+.chat-composer-actions .chat-input-actions-left {
+  flex: 1 1 auto;
+  min-width: 0;
+  flex-wrap: nowrap;
+}
+
+.chat-composer-actions .chat-input-actions-right {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+
+.chat-tool-trigger-badge {
+  display: none;
+}
+
+@container composer-actions (max-width: 420px) {
+  .chat-composer-actions .chat-input-actions-left {
+    gap: 4px;
+  }
+
+  .chat-composer-actions .chat-tool-trigger {
+    min-inline-size: 0;
+    padding-inline: 6px !important;
+    gap: 3px;
+  }
+
+  .chat-composer-actions .chat-tool-trigger-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chat-composer-actions .chat-tool-trigger-count {
+    display: none;
+  }
+
+  .chat-composer-actions .chat-tool-trigger-badge {
+    display: inline-flex;
+    flex: 0 0 auto;
+    justify-content: center;
+    align-items: center;
+    min-width: 13px;
+    height: 13px;
+    padding-inline: 2px;
+    border-radius: 6px;
+    background: var(--c-line);
+    color: var(--c-fg);
+    font-size: 9px;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+}
+
 .chat-queued-message {
   display: flex;
   align-items: center;

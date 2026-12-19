@@ -1,3 +1,4 @@
+import ComposerToolLabel from "./panel/components/ComposerToolLabel";
 /* global chrome */
 /* eslint-disable react/prop-types */
 import { Button, Checkbox, Dialog } from "@sunwu51/camel-ui";
@@ -23,8 +24,8 @@ export default function SkillsConfig({
 
   return (
     <Dialog trigger={
-      <Button variant="neutral" className="!text-xs !whitespace-nowrap">
-        {label}
+      <Button variant="neutral" className="!text-xs !whitespace-nowrap chat-tool-trigger" aria-label={label} title={label}>
+        <ComposerToolLabel name="Skills" count={sandboxEnabled && count > 0 ? count : null} />
       </Button>
     }>
       <div
