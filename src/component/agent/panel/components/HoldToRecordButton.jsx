@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { tr } from "../../../../i18n";
 import { MicIcon } from "./AgentIcons";
+import RecordingWaveform from "./RecordingWaveform";
 
 const MAX_RECORDING_MS = 2 * 60 * 1000;
 const recordingFormats = [["audio/webm;codecs=opus", "webm"], ["audio/ogg;codecs=opus", "ogg"], ["audio/mp4", "m4a"]];
@@ -14,7 +15,10 @@ function stopTracks(stream) {
 function finish(capture, discard) {
   capture.discard ||= discard;
   clearTimeout(capture.timer);
-  if (capture.recorder?.state === "recording") capture.recorder.stop();
+  if (capture.recorder?.state === "recording") {
+    capture.stoppedAt = performance.now();
+    capture.recorder.stop();
+  }
   stopTracks(capture.stream);
 }
 
@@ -112,8 +116,10 @@ export default function HoldToRecordButton({ disabled, onFile }) {
           setError("empty");
           return;
         }
-        onFile(new File(chunks, `recording-${Date.now()}.${ext}`, { type: mimeType }));
+        onFile(new File(chunks, `recording-${Date.now()}.${ext}`, { type: mimeType }),
+          Math.max(1, Math.round(capture.stoppedAt - capture.startedAt || 1)));
       };
+      capture.startedAt = performance.now();
       recorder.start();
       setStatus("recording");
       capture.timer = setTimeout(() => end(input), MAX_RECORDING_MS);
@@ -170,7 +176,10 @@ export default function HoldToRecordButton({ disabled, onFile }) {
           if (typeof active.current?.input === "string") end(active.current.input, true);
         }}
       ><MicIcon /></button>
-      {(status !== "idle" || error) && (
+      {status === "recording" && active.current && (
+        <RecordingWaveform stream={active.current.stream} startedAt={active.current.startedAt} label={label} />
+      )}
+      {status !== "recording" && (status !== "idle" || error) && (
         <span role="status" className="chat-audio-status">{status !== "idle" ? label : {
           permission: tr("首次使用，请在新标签页授权，再回来按住录音。", "Allow microphone access in the new tab, then return and hold to record."),
           blocked: tr("麦克风已被阻止，请在 Chrome 中解除 TabPilot 的麦克风限制。", "Microphone blocked. Allow TabPilot to use the microphone in Chrome settings."),

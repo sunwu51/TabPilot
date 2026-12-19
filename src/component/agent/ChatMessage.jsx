@@ -13,9 +13,12 @@ import { uploadSessionImage } from "../../api/supabase/images";
 import { createSupabaseSignedUrl } from "../../api/supabase/storage";
 import toast from "react-hot-toast";
 
+import AudioAttachmentPlayer from "./panel/components/AudioAttachmentPlayer";
+import { getSessionAudioRef } from "../../api/agent/sessionAudio";
 import { isSupportedAudioDataUrl } from "../../api/llm/core/audioInput";
 import { tr } from "../../i18n";
 let activeSpeechController = null;
+
 
 /**
  * Render a single chat message based on its role and content.
@@ -404,11 +407,8 @@ function UserMultimodalContent({
             </div>
           );
         }
-        if (block.type === "audio" && isSupportedAudioDataUrl(block.dataUrl)) {
-          return <div key={index} className="chat-user-audio">
-            <span>{block.fileName || tr("音频附件", "Audio attachment")}</span>
-            <audio controls preload="none" src={block.dataUrl} />
-          </div>;
+        if (block.type === "audio" && (getSessionAudioRef(block) || isSupportedAudioDataUrl(block.dataUrl))) {
+          return <AudioAttachmentPlayer key={getSessionAudioRef(block) || index} block={block} />;
         }
         if (block.type === "image" && block.source) {
           const dataUrl = block.source.type === "session_image"
