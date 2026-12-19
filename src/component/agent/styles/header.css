@@ -94,6 +94,8 @@
 .agent-icon .tb-fill-purple { fill: #c9b6ff; }
 .agent-icon .tb-fill-orange { fill: #ffc58f; }
 .agent-icon .tb-fill-surface { fill: var(--c-surface); }
+.agent-icon .tb-stroke-green { stroke: var(--c-success); }
+button:disabled .agent-icon .tb-stroke-green { stroke: var(--c-surface); }
 
 button:disabled .agent-icon [class^="tb-fill-"]:not(.tb-fill-surface) {
   fill: var(--c-muted);

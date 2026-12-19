@@ -183,7 +183,7 @@ export default function HoldToRecordButton({ disabled, onFile }) {
         <span role="status" className="chat-audio-status">{status !== "idle" ? label : {
           permission: tr("首次使用，请在新标签页授权，再回来按住录音。", "Allow microphone access in the new tab, then return and hold to record."),
           blocked: tr("麦克风已被阻止，请在 Chrome 中解除 TabPilot 的麦克风限制。", "Microphone blocked. Allow TabPilot to use the microphone in Chrome settings."),
-          permissionPage: tr("无法打开授权页，请从附件菜单重试。", "Could not open the permission page. Try again from the attachment menu."),
+          permissionPage: tr("无法打开授权页，请再次按住录音按钮重试。", "Could not open the permission page. Hold the record button again to retry."),
           unsupported: tr("当前浏览器不支持录音，可上传音频文件。", "Recording is unavailable. You can upload an audio file."),
           device: tr("无法录音，请检查麦克风。", "Could not record. Check your microphone."),
           empty: tr("没录到音频，请再按住一会儿。", "No audio captured. Try holding a little longer.")

@@ -99,10 +99,29 @@ export function PencilIcon({ size = 13 }) {
   );
 }
 
+export function SkillsToolIcon() {
+  return (
+    <Icon size={15}>
+      <path className="tb-fill-purple" d="m3.7 18.2 3.7 3.7L20 9.3l-3.7-3.7z" />
+      <path d="m12.7 9.2 3.7 3.7M5 3v6M2 6h6M19 2v4m-2-2h4m-1 11v4m-2-2h4" />
+    </Icon>
+  );
+}
+
+export function McpToolIcon() {
+  return (
+    <Icon size={15}>
+      <path d="M8 3v5m8-5v5M12 18.5V22" />
+      <path className="tb-fill-blue" d="M5.5 8h13v4a6.5 6.5 0 0 1-13 0z" />
+      <path d="M4 8h16" />
+    </Icon>
+  );
+}
+
 export function MicIcon() {
   return (
     <Icon size={15}>
-      <rect x="9" y="3" width="6" height="12" rx="3" />
+      <rect className="tb-fill-red" x="8.25" y="2.5" width="7.5" height="12.5" rx="3.75" />
       <path d="M5.5 11v1a6.5 6.5 0 0 0 13 0v-1M12 18.5V22m-3 0h6" />
     </Icon>
   );
@@ -110,9 +129,20 @@ export function MicIcon() {
 
 // eslint-disable-next-line react/prop-types
 export function AttachIcon({ size = 15 }) {
+  const clip = "M15.5 8.2l-6.6 6.6a1.7 1.7 0 0 0 2.4 2.4l7.1-7.1a3.6 3.6 0 0 0-5.1-5.1l-7.3 7.3a5.5 5.5 0 0 0 7.8 7.8l6.4-6.4";
   return (
     <Icon size={size}>
-      <path d="M15.5 8.2l-6.6 6.6a1.7 1.7 0 0 0 2.4 2.4l7.1-7.1a3.6 3.6 0 0 0-5.1-5.1l-7.3 7.3a5.5 5.5 0 0 0 7.8 7.8l6.4-6.4" />
+      <path d={clip} strokeWidth="3.7" />
+      <path className="tb-stroke-green" d={clip} strokeWidth="1.6" />
+    </Icon>
+  );
+}
+
+export function AudioFileIcon() {
+  return (
+    <Icon size={15}>
+      <rect className="tb-fill-purple" x="3" y="4.5" width="18" height="15" rx="3" />
+      <path d="M6.5 11v2m3.7-4v6m3.6-8v10m3.7-6v2" />
     </Icon>
   );
 }

@@ -1,3 +1,4 @@
+import ComposerToolLabel from "./panel/components/ComposerToolLabel";
 /* global chrome */
 import { Button, Card, Input, Dialog, Checkbox } from "@sunwu51/camel-ui";
 import { useState, useEffect, useRef, useCallback } from "react";
@@ -354,8 +355,9 @@ export default function McpConfig({ onToolsChanged }) {
 
   return (
     <Dialog trigger={
-      <Button variant="neutral" className="!text-xs !whitespace-nowrap">
-        MCP{connectedCount > 0 ? ` (${totalTools})` : ""}
+      <Button variant="neutral" className="!text-xs !whitespace-nowrap chat-tool-trigger"
+        aria-label={connectedCount > 0 ? `MCP (${totalTools})` : "MCP"} title={connectedCount > 0 ? `MCP (${totalTools})` : "MCP"}>
+        <ComposerToolLabel name="MCP" count={connectedCount > 0 ? totalTools : null} />
       </Button>
     }>
       <div
