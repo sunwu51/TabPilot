@@ -408,7 +408,7 @@ function UserMultimodalContent({
           );
         }
         if (block.type === "audio" && (getSessionAudioRef(block) || isSupportedAudioDataUrl(block.dataUrl))) {
-          return <AudioAttachmentPlayer key={getSessionAudioRef(block) || index} block={block} sessionId={sessionId} />;
+          return <AudioAttachmentPlayer key={getSessionAudioRef(block) || index} block={block} />;
         }
         if (block.type === "image" && block.source) {
           const dataUrl = block.source.type === "session_image"

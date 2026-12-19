@@ -57,8 +57,8 @@ describe("AgentPanel audio input", () => {
     expect(click).toHaveBeenCalled();
     fireEvent.change(input, { target: { files: [new File(["audio"], "voice.webm", { type: "audio/webm" })] } });
     await screen.findByText("voice.webm");
-    expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
-    expect(screen.getByRole("button", { name: "播放音频" })).toBeInTheDocument();
+    expect(container.querySelector(".chat-input-audio-item audio")).toHaveAttribute("src", "data:audio/webm;base64,YXVkaW8=");
+    expect(screen.getByRole("button", { name: "播放音频" })).toBeEnabled();
     expect(mocks.streamChat).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(mocks.streamChat).toHaveBeenCalledTimes(1));
@@ -70,7 +70,7 @@ describe("AgentPanel audio input", () => {
     });
     expect(container.querySelector(".chat-user-audio button")).not.toBeNull();
   });
-  it("opens saved history without audio reads and only hydrates for play or a native request", async () => {
+  it("automatically hydrates saved history and reuses audio for play and native requests", async () => {
     const urls = ["data:audio/webm;base64,YXVkaW8=", "data:audio/webm;base64,Yg=="];
     const refs = ["aud_a01", "aud_b02"];
     const keys = refs.map(ref => `session_audio_a:${ref}`);
@@ -87,10 +87,15 @@ describe("AgentPanel audio input", () => {
     try {
       const buttons = await screen.findAllByRole("button", { name: "播放音频" });
       expect(screen.getByText("voice-0.webm · 0:03")).toBeInTheDocument();
-      expect(requested()).toEqual([]);
+      const controls = screen.getAllByRole("group", { name: "音频播放器" })[0];
+      await waitFor(() => expect(buttons[0]).toBeEnabled());
+      expect(container.querySelectorAll(".chat-user-audio audio")[0]).toHaveAttribute("src", urls[0]);
+      expect(container.querySelectorAll(".chat-user-audio audio")[1]).toHaveAttribute("src", urls[1]);
+      expect(requested()).toEqual(keys);
       fireEvent.click(buttons[0]);
-      await waitFor(() => expect(container.querySelector(".chat-user-audio audio")).toHaveAttribute("src", urls[0]));
-      expect(requested()).toEqual([keys[0]]);
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(screen.getAllByRole("group", { name: "音频播放器" })[0]).toBe(controls);
+      expect(requested()).toEqual(keys);
       const input = container.querySelector("textarea");
       fireEvent.change(input, { target: { value: "请总结刚才两段录音" } });
       fireEvent.click(screen.getByRole("button", { name: "发送" }));
@@ -99,13 +104,14 @@ describe("AgentPanel audio input", () => {
       expect(request.input.flatMap(message => message.content || []).filter(block => block.type === "input_audio"))
         .toEqual(urls.map(audio_url => ({ type: "input_audio", audio_url })));
       expect(JSON.stringify(request)).not.toMatch(/audioDataRef|session_audio|aud_a01|aud_b02/);
+      expect(requested()).toEqual(keys);
     } finally {
       get.mockRestore();
       play.mockRestore();
     }
   });
 
-  it("shows recording duration on release without preloading or sending audio", async () => {
+  it("shows the complete recording player and duration on release without sending audio", async () => {
     const stop = vi.fn();
     vi.stubGlobal("navigator", Object.create(navigator, {
       permissions: { value: { query: async () => ({ state: "granted" }) } },
@@ -135,12 +141,14 @@ describe("AgentPanel audio input", () => {
       now += 2400;
       await act(async () => fireEvent.pointerUp(button, { pointerId: 1 }));
       await screen.findByText(/recording-\d+\.webm · 0:02/);
-      expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
+      const controls = screen.getByRole("group", { name: "音频播放器" });
+      expect(screen.getByRole("slider", { name: "播放进度" })).toHaveAttribute("max", "2.4");
+      expect(container.querySelector(".chat-input-audio-item audio"))
+        .toHaveAttribute("src", "data:audio/webm;base64,cmVjb3JkZWQgYXVkaW8=");
       expect(play).not.toHaveBeenCalled();
       fireEvent.click(screen.getByRole("button", { name: "播放音频" }));
-      await waitFor(() => expect(container.querySelector(".chat-input-audio-item audio"))
-        .toHaveAttribute("src", "data:audio/webm;base64,cmVjb3JkZWQgYXVkaW8="));
       expect(play).toHaveBeenCalledTimes(1);
+      expect(screen.getByRole("group", { name: "音频播放器" })).toBe(controls);
     } finally {
       clock.mockRestore();
       play.mockRestore();

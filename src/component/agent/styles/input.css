@@ -699,23 +699,34 @@
   max-width: 100%;
 }
 
-.chat-input-audio-item audio,
-.chat-user-audio audio {
-  width: 220px;
+.chat-audio-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   max-width: 100%;
-  height: 30px;
 }
-
-.chat-user-audio button {
+.chat-audio-controls input {
+  width: 72px;
+  min-width: 32px;
+  flex: 1 1 72px;
+  accent-color: var(--c-primary);
+}
+.chat-audio-controls button {
   border: 1px solid var(--c-border);
   border-radius: 6px;
-  padding: 3px 8px;
   color: var(--c-fg);
   background: var(--c-bg);
+  min-width: 25px;
+  min-height: 24px;
   cursor: pointer;
 }
-
-.chat-user-audio button:disabled {
-  opacity: .65;
-  cursor: wait;
+.chat-audio-controls button:disabled {
+  opacity: .55;
+  cursor: default;
+}
+.chat-audio-time {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }

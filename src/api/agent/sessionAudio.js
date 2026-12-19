@@ -13,9 +13,15 @@ export const getSessionAudioKey = (id, ref) => `session_audio_${id}:${ref}`;
 
 function mapAudio(messages, mapBlock) {
   if (!Array.isArray(messages)) return messages;
-  return messages.map(message => Array.isArray(message?.content) && message.content.some(block => block?.type === "audio")
-    ? { ...message, content: message.content.map(block => block?.type === "audio" ? mapBlock(block) : block) }
-    : message);
+  let changed = false;
+  const result = messages.map(message => {
+    if (!Array.isArray(message?.content)) return message;
+    const content = message.content.map(block => block?.type === "audio" ? mapBlock(block) : block);
+    if (content.every((block, index) => block === message.content[index])) return message;
+    changed = true;
+    return { ...message, content };
+  });
+  return changed ? result : messages;
 }
 
 export function splitSessionAudio(id, messages, writes, existingKeys = []) {
@@ -55,16 +61,9 @@ export function needsSessionAudioMigration(messages) {
         || (block.source?.type !== "session_audio" && isAudioRef(block.audioDataRef)))));
 }
 
-export async function readSessionAudio(id, block) {
-  if (isSupportedAudioDataUrl(block?.dataUrl)) return block.dataUrl;
-  const ref = getSessionAudioRef(block);
-  if (!id || !ref) return "";
-  const key = getSessionAudioKey(id, ref);
-  const stored = (await chrome.storage.local.get(key))[key];
-  return isSupportedAudioDataUrl(stored) ? stored : "";
-}
-
-export async function hydrateSessionAudio(id, messages) {
+// The history UI can apply stored bytes to the current message list after the
+// asynchronous read, without replacing messages that arrived in the meantime.
+export async function hydrateSessionAudio(id, messages, apply = transform => transform(messages)) {
   const keys = new Set();
   mapAudio(messages, block => {
     const ref = getSessionAudioRef(block);
@@ -75,10 +74,10 @@ export async function hydrateSessionAudio(id, messages) {
   });
   if (!id || !keys.size) return messages;
   const stored = await chrome.storage.local.get([...keys]);
-  return mapAudio(messages, block => {
+  return apply(current => mapAudio(current, block => {
     const ref = getSessionAudioRef(block);
     if (!ref || isSupportedAudioDataUrl(block.dataUrl)) return block;
     const dataUrl = stored[getSessionAudioKey(id, ref)];
     return isSupportedAudioDataUrl(dataUrl) ? { ...block, dataUrl } : block;
-  });
+  }));
 }

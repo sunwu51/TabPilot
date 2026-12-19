@@ -2139,6 +2139,15 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
     }).catch(error => {
       console.error("Failed to load session image store:", error);
     });
+    const applyAudio = transform => {
+      if (activeSessionIdRef.current !== id) return;
+      const current = getSessionMessages(id);
+      const hydrated = transform(current);
+      if (hydrated !== current) setSessionMessages(id, hydrated);
+    };
+    void hydrateSessionAudio(id, msgs, applyAudio).catch(error => {
+      console.error("Failed to load session audio:", error);
+    });
     if (shouldMigrateInlineImages) {
       void saveSession(id, msgs, undefined, {
         nextImageRefIndex: getSessionNextImageRefIndex(id)
@@ -5319,7 +5328,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                   </div>
                 ) : att.type === "audio" ? (
                   <div key={att.id} className="chat-input-file-item chat-input-audio-item">
-                    <AudioAttachmentPlayer block={att} sessionId={sessionId} />
+                    <AudioAttachmentPlayer block={att} />
                     <button type="button" className="chat-input-image-remove" onClick={() => handleRemoveAttachment(att.id)} aria-label={tr("移除音频", "Remove audio")}>×</button>
                   </div>
                 ) : (
