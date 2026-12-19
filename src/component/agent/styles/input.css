@@ -394,7 +394,7 @@
   line-height: 1;
 }
 
-@container composer-actions (max-width: 420px) {
+@container composer-actions (max-width: 350px) {
   .chat-composer-actions .chat-input-actions-left {
     gap: 4px;
   }
