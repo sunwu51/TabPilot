@@ -53,6 +53,53 @@ describe("sessions storage", () => {
     expect((await chrome.storage.local.get(key))[key]).toBeUndefined();
   });
 
+  it("allocates session-local audio numbers across history and queue without reusing deleted refs", async () => {
+    resetChromeMock({
+      sessions_index: [{ id: "a", title: "A" }, { id: "b", title: "B" }]
+    });
+    const clip = (bytes, fileName = "voice.webm") => ({
+      role: "user", content: [{ type: "audio", fileName, dataUrl: `data:audio/webm;base64,${bytes}` }]
+    });
+    const snapshot = async id => (await chrome.storage.local.get(`session_${id}`))[`session_${id}`];
+    const first = clip("YQ==");
+    await Promise.all([saveSession("a", [first]), saveSessionQueuedMessages("a", [clip("Yg==")])]);
+    expect((await snapshot("a")).messages[0].content[0].source.ref).toBe("aud_1");
+    expect((await snapshot("a")).queuedMessages[0].content[0].source.ref).toBe("aud_2");
+    await saveSession("a", [first]);
+    expect((await snapshot("a")).nextAudioRefIndex).toBe(3);
+    await saveSession("a", []);
+    expect((await chrome.storage.local.get("session_audio_a:aud_1"))["session_audio_a:aud_1"]).toBeUndefined();
+    expect((await chrome.storage.local.get("session_audio_a:aud_2"))["session_audio_a:aud_2"]).toContain("Yg==");
+    await saveSessionQueuedMessages("a", []);
+    await saveSession("a", [clip("Yw==")]);
+    expect((await snapshot("a")).messages[0].content[0].source.ref).toBe("aud_3");
+    expect((await chrome.storage.local.get("session_audio_a:aud_2"))["session_audio_a:aud_2"]).toBeUndefined();
+    await saveSession("b", [clip("ZA==")]);
+    expect((await snapshot("b")).messages[0].content[0].source.ref).toBe("aud_1");
+  });
+
+  it("keeps old UUIDs working while numbering inline migrations in the same session", async () => {
+    const ref = "aud_68a63621-9e37-4a91-bbb3-e1846a2dfe11";
+    const audioKey = `session_audio_a:${ref}`;
+    const legacy = "data:audio/webm;base64,YQ==";
+    const inline = "data:audio/webm;base64,Yg==";
+    resetChromeMock({
+      [audioKey]: legacy,
+      sessions_index: [{ id: "a", title: "A" }],
+      session_a: {
+        audioKeys: [audioKey],
+        messages: [{ role: "user", content: [{ type: "audio", source: { type: "session_audio", ref } }] }],
+        queuedMessages: [{ role: "user", content: [{ type: "audio", dataUrl: inline }] }]
+      }
+    });
+    const [message] = await loadHydratedSession("a");
+    expect(message.content[0]).toMatchObject({ dataUrl: legacy, source: { ref } });
+    const { session_a } = await chrome.storage.local.get("session_a");
+    expect(session_a.nextAudioRefIndex).toBe(2);
+    expect(session_a.queuedMessages[0].content[0].source.ref).toBe("aud_1");
+    expect((await chrome.storage.local.get("session_audio_a:aud_1"))["session_audio_a:aud_1"]).toBe(inline);
+  });
+
   it("generates session IDs with timestamp and random suffix", () => {
     vi.spyOn(Date, "now").mockReturnValue(123456);
     vi.spyOn(Math, "random").mockReturnValue(0.5);

@@ -24,18 +24,46 @@ function mapAudio(messages, mapBlock) {
   return changed ? result : messages;
 }
 
-export function splitSessionAudio(id, messages, writes, existingKeys = []) {
-  const existing = new Set(existingKeys);
+export function createSessionAudioAllocator(id, session = {}) {
+  const existing = new Set(session.audioKeys || []);
+  const prefix = getSessionAudioKey(id, "");
+  const referenced = collectSessionAudioKeys(id, session.messages, session.queuedMessages);
+  let nextIndex = Number.isSafeInteger(session.nextAudioRefIndex) && session.nextAudioRefIndex > 0
+    ? session.nextAudioRefIndex : 1;
+  for (const key of [...existing, ...referenced]) {
+    if (!key.startsWith(prefix)) continue;
+    const match = /^aud_([1-9]\d*)$/.exec(key.slice(prefix.length));
+    const index = match ? Number(match[1]) : 0;
+    if (Number.isSafeInteger(index) && index >= nextIndex) nextIndex = index + 1;
+  }
+
+  return {
+    get nextIndex() { return nextIndex; },
+    has(key) { return existing.has(key); },
+    allocate(block, writes) {
+      const prior = refsByBlock.get(block);
+      if (prior?.id === id) {
+        const key = getSessionAudioKey(id, prior.ref);
+        if (existing.has(key) || Object.hasOwn(writes, key)) return prior.ref;
+      }
+      if (!Number.isSafeInteger(nextIndex)) throw new Error("Session audio reference limit reached");
+      const ref = `aud_${nextIndex++}`;
+      refsByBlock.set(block, { id, ref });
+      return ref;
+    }
+  };
+}
+
+export function splitSessionAudio(id, messages, writes, allocator) {
   return mapAudio(messages, block => {
     const hasData = isSupportedAudioDataUrl(block.dataUrl);
     const existingRef = getSessionAudioRef(block);
     if (!hasData && (!existingRef || block.source?.type === "session_audio")) return block;
-    const ref = existingRef || refsByBlock.get(block) || `aud_${globalThis.crypto.randomUUID()}`;
-    refsByBlock.set(block, ref);
+    const ref = existingRef || allocator.allocate(block, writes);
     const { dataUrl, mediaType, ...metadata } = block;
     delete metadata.audioDataRef;
     const key = getSessionAudioKey(id, ref);
-    if (hasData && !existing.has(key)) writes[key] = dataUrl;
+    if (hasData && !allocator.has(key)) writes[key] = dataUrl;
     const media_type = hasData ? dataUrl.slice(5, dataUrl.indexOf(";")) : mediaType;
     return {
       ...metadata,

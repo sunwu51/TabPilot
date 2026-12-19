@@ -1,5 +1,5 @@
 /* global chrome */
-import { collectSessionAudioKeys, needsSessionAudioMigration, hydrateSessionAudio, splitSessionAudio } from "./sessionAudio";
+import { collectSessionAudioKeys, createSessionAudioAllocator, needsSessionAudioMigration, hydrateSessionAudio, splitSessionAudio } from "./sessionAudio";
 
 const DEFAULT_NEW_SESSION_SYSTEM_PROMPT_KEY = "agent_default_new_session_system_prompt";
 const LAST_ACTIVE_SESSION_ID_KEY = "agent_last_active_session_id";
@@ -226,7 +226,12 @@ export function createSession(id, title, { scheduledJobId } = {}) {
 let sessionWriteChain = Promise.resolve();
 
 function runSessionWrite(task) {
-  const run = sessionWriteChain.then(task, task);
+  // Numbered refs must also be reserved serially across extension windows.
+  const execute = () => {
+    const locks = globalThis.navigator?.locks;
+    return locks ? locks.request("tabpilot-session-storage-write", task) : task();
+  };
+  const run = sessionWriteChain.then(execute, execute);
   sessionWriteChain = run.catch(() => undefined);
   return run;
 }
@@ -250,15 +255,17 @@ export async function loadSession(id) {
         return fresh.messages;
       }
       const writes = {};
-      const messages = splitSessionAudio(id, fresh.messages, writes, fresh.audioKeys);
-      const queuedMessages = splitSessionAudio(id, fresh.queuedMessages, writes, fresh.audioKeys);
+      const allocator = createSessionAudioAllocator(id, fresh);
+      const messages = splitSessionAudio(id, fresh.messages, writes, allocator);
+      const queuedMessages = splitSessionAudio(id, fresh.queuedMessages, writes, allocator);
       await chrome.storage.local.set({
         ...writes,
         [key]: {
           ...fresh,
           messages,
           ...(queuedMessages !== undefined ? { queuedMessages } : {}),
-          audioKeys: [...new Set([...(fresh.audioKeys || []), ...collectSessionAudioKeys(id, messages, queuedMessages)])]
+          audioKeys: [...new Set([...(fresh.audioKeys || []), ...collectSessionAudioKeys(id, messages, queuedMessages)])],
+          nextAudioRefIndex: allocator.nextIndex
         }
       });
       return messages;
@@ -393,14 +400,16 @@ async function saveSessionQueuedMessagesUnlocked(id, queuedMessages = []) {
   });
   const audioWrites = {};
   const session = result[key];
-  const nextQueue = splitSessionAudio(id, normalizeQueuedMessages(compactQueuedMessages), audioWrites, session.audioKeys);
+  const allocator = createSessionAudioAllocator(id, session);
+  const nextQueue = splitSessionAudio(id, normalizeQueuedMessages(compactQueuedMessages), audioWrites, allocator);
   const audioKeys = [...new Set([...(session.audioKeys || []), ...Object.keys(audioWrites)])];
   await chrome.storage.local.set({
     ...audioWrites,
     [key]: {
       ...session,
       queuedMessages: nextQueue,
-      ...(audioKeys.length ? { audioKeys } : {})
+      ...(audioKeys.length ? { audioKeys } : {}),
+      ...(allocator.nextIndex > 1 ? { nextAudioRefIndex: allocator.nextIndex } : {})
     },
     [imageStoreKey]: imageStore || existingImageStore || {}
   });
@@ -479,7 +488,8 @@ async function saveSessionUnlocked(id, messages, title, options = {}) {
   });
   const audioWrites = {};
   const session = result[key];
-  const storedMessages = splitSessionAudio(id, compactMessages, audioWrites, session.audioKeys);
+  const allocator = createSessionAudioAllocator(id, session);
+  const storedMessages = splitSessionAudio(id, compactMessages, audioWrites, allocator);
   const audioKeys = collectSessionAudioKeys(id, storedMessages, session.queuedMessages);
   const liveKeys = new Set(audioKeys);
   const staleAudio = (session.audioKeys || []).filter(audioKey => !liveKeys.has(audioKey));
@@ -490,7 +500,8 @@ async function saveSessionUnlocked(id, messages, title, options = {}) {
       ...session,
       messages: storedMessages,
       nextImageRefIndex,
-      ...(audioKeys.length || session.audioKeys ? { audioKeys } : {})
+      ...(audioKeys.length || session.audioKeys ? { audioKeys } : {}),
+      ...(allocator.nextIndex > 1 ? { nextAudioRefIndex: allocator.nextIndex } : {})
     },
     [imageStoreKey]: imageStore || existingImageStore || {}
   });
