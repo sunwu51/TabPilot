@@ -194,6 +194,7 @@ import {
 import { getSessionAudioRef, hydrateSessionAudio } from "../../api/agent/sessionAudio";
 import { AUDIO_ACCEPT, getAudioMediaType, isSupportedAudioDataUrl, MAX_AUDIO_FILE_MIB, supportsNativeAudioInput, userMessageHasAudio } from "../../api/llm/core/audioInput";
 import { audioFileToAttachmentItem } from "./panel/input/audioAttachment";
+import AudioAttachmentPlayer from "./panel/components/AudioAttachmentPlayer";
 import HoldToRecordButton from "./panel/components/HoldToRecordButton";
 import { buildApiMessages, buildPlatformSystemPrompt } from "./panel/api/buildApiMessages";
 import { buildSubagentStepTitle, runSubagent } from "./panel/api/subagentRuntime";
@@ -5318,8 +5319,7 @@ export default function AgentPanel({ scheduledRunId = "" } = {}) {
                   </div>
                 ) : att.type === "audio" ? (
                   <div key={att.id} className="chat-input-file-item chat-input-audio-item">
-                    <span className="chat-input-file-name" title={att.fileName}>{att.fileName}</span>
-                    {isSupportedAudioDataUrl(att.dataUrl) && <audio controls preload="none" src={att.dataUrl} />}
+                    <AudioAttachmentPlayer block={att} sessionId={sessionId} />
                     <button type="button" className="chat-input-image-remove" onClick={() => handleRemoveAttachment(att.id)} aria-label={tr("移除音频", "Remove audio")}>×</button>
                   </div>
                 ) : (

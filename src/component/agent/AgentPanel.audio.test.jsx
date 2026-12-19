@@ -57,7 +57,8 @@ describe("AgentPanel audio input", () => {
     expect(click).toHaveBeenCalled();
     fireEvent.change(input, { target: { files: [new File(["audio"], "voice.webm", { type: "audio/webm" })] } });
     await screen.findByText("voice.webm");
-    expect(container.querySelector(".chat-input-audio-item audio")).toHaveAttribute("src", "data:audio/webm;base64,YXVkaW8=");
+    expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
+    expect(screen.getByRole("button", { name: "播放音频" })).toBeInTheDocument();
     expect(mocks.streamChat).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
     await waitFor(() => expect(mocks.streamChat).toHaveBeenCalledTimes(1));
@@ -67,7 +68,7 @@ describe("AgentPanel audio input", () => {
       type: "message", role: "user",
       content: [{ type: "input_audio", audio_url: "data:audio/webm;base64,YXVkaW8=" }]
     });
-    expect(container.querySelector(".chat-user-audio audio")).not.toBeNull();
+    expect(container.querySelector(".chat-user-audio button")).not.toBeNull();
   });
   it("opens saved history without audio reads and only hydrates for play or a native request", async () => {
     const urls = ["data:audio/webm;base64,YXVkaW8=", "data:audio/webm;base64,Yg=="];
@@ -104,7 +105,7 @@ describe("AgentPanel audio input", () => {
     }
   });
 
-  it("stages recorder output through the composer on pointer release without sending", async () => {
+  it("shows recording duration on release without preloading or sending audio", async () => {
     const stop = vi.fn();
     vi.stubGlobal("navigator", Object.create(navigator, {
       permissions: { value: { query: async () => ({ state: "granted" }) } },
@@ -124,12 +125,26 @@ describe("AgentPanel audio input", () => {
     const { container } = render(<AgentPanel />);
     await screen.findByText("旧消息");
     const button = await screen.findByRole("button", { name: "按住录音" });
-    await act(async () => fireEvent.pointerDown(button, { button: 0, pointerId: 1 }));
-    expect(button).toHaveClass("is-recording");
-    expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
-    await act(async () => fireEvent.pointerUp(button, { pointerId: 1 }));
-    await screen.findByText(/recording-\d+\.webm/);
-    expect(container.querySelector(".chat-input-audio-item audio")).toHaveAttribute("src", "data:audio/webm;base64,cmVjb3JkZWQgYXVkaW8=");
+    let now = 500;
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+    try {
+      await act(async () => fireEvent.pointerDown(button, { button: 0, pointerId: 1 }));
+      expect(button).toHaveClass("is-recording");
+      expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
+      now += 2400;
+      await act(async () => fireEvent.pointerUp(button, { pointerId: 1 }));
+      await screen.findByText(/recording-\d+\.webm · 0:02/);
+      expect(container.querySelector(".chat-input-audio-item audio")).toBeNull();
+      expect(play).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole("button", { name: "播放音频" }));
+      await waitFor(() => expect(container.querySelector(".chat-input-audio-item audio"))
+        .toHaveAttribute("src", "data:audio/webm;base64,cmVjb3JkZWQgYXVkaW8="));
+      expect(play).toHaveBeenCalledTimes(1);
+    } finally {
+      clock.mockRestore();
+      play.mockRestore();
+    }
     expect(stop).toHaveBeenCalled();
     expect(mocks.streamChat).not.toHaveBeenCalled();
   });
