@@ -1,11 +1,11 @@
 /* eslint-disable react/prop-types */
+import { McpToolIcon, SkillsToolIcon } from "./AgentIcons";
+
 export default function ComposerToolLabel({ name, count }) {
-  if (count == null) return <span className="chat-tool-trigger-name">{name}</span>;
   return (
-    <>
-      <span className="chat-tool-trigger-name">{name}</span>
-      <span className="chat-tool-trigger-count" aria-hidden="true"> ({count})</span>
-      <span className="chat-tool-trigger-badge" aria-hidden="true">{count > 99 ? "99+" : count}</span>
-    </>
+    <span className="chat-tool-trigger-content" aria-hidden="true">
+      {name === "Skills" ? <SkillsToolIcon /> : <McpToolIcon />}
+      {count != null && <span className="chat-tool-trigger-number">{count > 99 ? "99+" : count}</span>}
+    </span>
   );
 }

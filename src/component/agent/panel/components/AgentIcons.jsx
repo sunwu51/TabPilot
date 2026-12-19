@@ -99,6 +99,22 @@ export function PencilIcon({ size = 13 }) {
   );
 }
 
+export function SkillsToolIcon() {
+  return (
+    <Icon size={15}>
+      <path d="m4 20 2 2L19 9l-2-2L4 20Zm9-9 2 2M5 3v6M2 6h6M18 2v4M16 4h4M21 14v4m-2-2h4" />
+    </Icon>
+  );
+}
+
+export function McpToolIcon() {
+  return (
+    <Icon size={15}>
+      <path d="M9 3v5m6-5v5M7 8h10v4a5 5 0 0 1-10 0V8Zm5 9v4M5 8h14" />
+    </Icon>
+  );
+}
+
 export function MicIcon() {
   return (
     <Icon size={15}>
