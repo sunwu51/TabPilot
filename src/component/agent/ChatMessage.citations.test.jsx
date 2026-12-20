@@ -86,16 +86,16 @@ describe("ChatMessage citations and web search", () => {
 
     rerender(<ChatMessageList messages={buildSearchToolMessages(6)} />);
 
-    expect(screen.getByText("展开查看 6 个工具调用详情")).toBeTruthy();
+    expect(screen.getByText("展开查看 6 轮工具调用详情")).toBeTruthy();
     expect(screen.getByText("✓ search: native search regression")).toBeTruthy();
     expect(screen.queryByText("Continuing research.")).toBeNull();
 
-    fireEvent.click(screen.getByText("展开查看 6 个工具调用详情"));
+    fireEvent.click(screen.getByText("展开查看 6 轮工具调用详情"));
     expect(screen.getAllByText("联网搜索")).toHaveLength(1);
     expect(screen.getByText("Continuing research.")).toBeTruthy();
 
     rerender(<ChatMessageList messages={buildSearchToolMessages(7)} />);
-    expect(screen.getByText("展开查看 7 个工具调用详情")).toBeTruthy();
+    expect(screen.getByText("展开查看 7 轮工具调用详情")).toBeTruthy();
     expect(screen.getAllByText("联网搜索")).toHaveLength(1);
     expect(screen.getByText("Continuing research.")).toBeTruthy();
   });
@@ -123,7 +123,7 @@ describe("ChatMessage citations and web search", () => {
       ]} />
     );
 
-    expect(screen.getByText("展开查看 6 个工具调用详情")).toBeTruthy();
+    expect(screen.getByText("展开查看 6 轮工具调用详情")).toBeTruthy();
     expect(screen.getByText("✓ search: native search regression")).toBeTruthy();
     expect(screen.getByText("✓ search: final search regression")).toBeTruthy();
   });

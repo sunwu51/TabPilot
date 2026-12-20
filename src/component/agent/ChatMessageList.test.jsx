@@ -56,7 +56,7 @@ describe("ChatMessageList", () => {
     );
 
     expect(screen.getByText("以上消息已经被压缩")).toBeTruthy();
-    expect(screen.getAllByText("展开查看 6 个工具调用详情")).toHaveLength(2);
+    expect(screen.getAllByText("展开查看 6 轮工具调用详情")).toHaveLength(2);
   });
 
   it("keeps a long tool group expanded while new tool results arrive", () => {
@@ -68,11 +68,11 @@ describe("ChatMessageList", () => {
     }));
     const { rerender } = render(<ChatMessageList messages={makeMessages(6)} />);
 
-    fireEvent.click(screen.getByText("展开查看 6 个工具调用详情"));
+    fireEvent.click(screen.getByText("展开查看 6 轮工具调用详情"));
     expect(document.querySelector(".tool-result-arrow")?.textContent).toBe("▼");
 
     rerender(<ChatMessageList messages={makeMessages(7)} />);
-    expect(screen.getByText("展开查看 7 个工具调用详情")).toBeTruthy();
+    expect(screen.getByText("展开查看 7 轮工具调用详情")).toBeTruthy();
     expect(document.querySelector(".tool-result-arrow")?.textContent).toBe("▼");
   });
 

@@ -164,7 +164,7 @@ function CollapsedToolGroup({
           onKeyDown={(event) => handleToggleKeyDown(event, toggleExpanded)}
         >
           <span className="tool-result-arrow">{expanded ? "▼" : "▶"}</span>
-          <span className="tool-result-label">{tr(`展开查看 ${toolCallCount} 个工具调用详情`, `Show ${toolCallCount} tool call details`)}</span>
+          <span className="tool-result-label">{tr(`展开查看 ${toolCallCount} 轮工具调用详情`, `Show ${toolCallCount} tool call details`)}</span>
         </div>
         {expanded && (
           <div className="tool-group-content">
