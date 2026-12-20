@@ -88,23 +88,23 @@
   margin: 0;
 }
 
-.tool-json-content {
+.tool-code-content {
   max-height: 320px;
   white-space: pre;
   word-break: normal;
   tab-size: 2;
-}
-
-.tool-exec-code-content {
-  max-height: 320px;
-  white-space: pre;
-  word-break: normal;
   padding: 0;
+  background: #282c34;
 }
 
-.tool-exec-code-content code.hljs {
+.tool-code-content code.hljs {
   padding: 8px;
   background: #282c34;
+}
+
+.tool-code-content code.language-plaintext {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .tool-merged-section-label {

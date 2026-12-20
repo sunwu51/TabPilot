@@ -1,11 +1,9 @@
 import { memo, useMemo, useState } from "react";
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
+import ToolCodeBlock from "./ToolCodeBlock";
+import { parseStructuredJson } from "./toolDisplay";
 import ChatMessage, { EditableChatImage } from "./ChatMessage";
 import { useI18n, tr } from "../../i18n";
 import { hasVisibleText } from "./textVisibility";
-
-hljs.registerLanguage("javascript", javascript);
 
 const HIDDEN_TOOL_CARD_NAMES = new Set(["plan_create_for_session", "plan_update_for_session", "request_user_input"]);
 
@@ -236,7 +234,6 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   const subagentName = item.resultMessage?._subagentTemplateName || (typeof item.input?.name === "string" ? item.input.name.trim() : "");
   const subagentMessage = item.resultMessage?._subagentMessage || "";
   const subagentToolArgs = item.resultMessage?._subagentToolArgs;
-  const inputDisplay = formatToolDisplayValue(item.input);
   const calls = isExec && Array.isArray(codeToolCalls) && codeToolCalls.length
     ? codeToolCalls
     : [{
@@ -302,9 +299,7 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
       {expanded && (
         <>
           <div className="tool-merged-section-label">{t("toolArgsSection")}</div>
-          {isExec
-            ? <HighlightedExecCode code={item.input?.code} />
-            : <pre className={buildToolContentClassName(inputDisplay.isJson)}>{inputDisplay.text}</pre>}
+          <ToolCodeBlock value={item.input} isExecInput={isExec} />
           {isSubagent && subagentRuns.length > 0 && (
             <>
               <div className="tool-merged-section-label">{t("subagentRunsSection")}</div>
@@ -324,7 +319,7 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
           {hasResult && (
             <>
               <div className="tool-merged-section-label">{t("toolResultSection")}</div>
-              <pre className={buildToolContentClassName(result.isJson)}>{result.displayContent}</pre>
+              <ToolCodeBlock value={result.displayContent} />
             </>
           )}
         </>
@@ -688,12 +683,11 @@ function formatToolInputValue(value) {
 
 function summarizeToolResultMessage(message) {
   if (!message) {
-    return { isError: false, label: "", displayContent: "", displayImageUrl: "", isJson: false };
+    return { isError: false, label: "", displayContent: "", displayImageUrl: "" };
   }
 
   const content = message.content;
-  const display = formatToolDisplayValue(content);
-  const parsed = display.parsedJson || (content && typeof content === "object" ? content : null);
+  const parsed = parseStructuredJson(content);
   let label = "tool result";
   let isError = false;
 
@@ -719,85 +713,12 @@ function summarizeToolResultMessage(message) {
     label,
     toolName: message.tool_name || "",
     displayImageUrl: message.displayImageUrl || "",
-    displayContent: display.text,
-    isJson: display.isJson
-  };
-}
-
-function buildToolContentClassName(isJson) {
-  return `tool-result-content${isJson ? " tool-json-content" : ""}`;
-}
-
-function formatToolDisplayValue(value) {
-  if (value === undefined) {
-    return { text: "", isJson: false, parsedJson: null };
-  }
-
-  const parsed = parseStructuredJson(value);
-  if (parsed.ok) {
-    return {
-      text: stringifyToolJson(parsed.value),
-      isJson: true,
-      parsedJson: parsed.value
-    };
-  }
-
-  if (typeof value === "string") {
-    return { text: value, isJson: false, parsedJson: null };
-  }
-  return {
-    text: stringifyToolJson(value),
-    isJson: false,
-    parsedJson: null
+    displayContent: parsed ?? content
   };
 }
 
 function isImageToolName(name) {
   return name === "image_gen" || name === "image_edit";
-}
-
-function parseStructuredJson(value, depth = 0) {
-  if (isStructuredJson(value)) {
-    return { ok: true, value };
-  }
-
-  if (typeof value !== "string") {
-    return { ok: false, value: null };
-  }
-
-  const trimmed = value.trim();
-  if (!looksLikeJsonText(trimmed)) {
-    return { ok: false, value: null };
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (typeof parsed === "string" && depth < 2 && looksLikeJsonText(parsed.trim())) {
-      return parseStructuredJson(parsed, depth + 1);
-    }
-    return isStructuredJson(parsed) ? { ok: true, value: parsed } : { ok: false, value: null };
-  } catch (_e) {
-    return { ok: false, value: null };
-  }
-}
-
-function isStructuredJson(value) {
-  return Array.isArray(value) || (value !== null && typeof value === "object");
-}
-
-function looksLikeJsonText(value) {
-  if (!value) return false;
-  const first = value[0];
-  const last = value[value.length - 1];
-  return (first === "{" && last === "}") || (first === "[" && last === "]") || first === "\"";
-}
-
-function stringifyToolJson(value) {
-  try {
-    return JSON.stringify(value ?? {}, null, 2);
-  } catch (_e) {
-    return String(value);
-  }
 }
 
 function isToolLikeMessage(message) {
@@ -814,16 +735,6 @@ function formatToolResultLabel(value) {
   if (typeof value === "string") return value;
   if (value && typeof value === "object" && typeof value.message === "string") return value.message;
   return formatToolInputValue(value);
-}
-
-function HighlightedExecCode({ code }) {
-  const source = typeof code === "string" ? code : "";
-  const highlighted = useMemo(() => hljs.highlight(source, { language: "javascript" }).value, [source]);
-  return (
-    <pre className="tool-result-content tool-exec-code-content">
-      <code className="hljs language-javascript" dangerouslySetInnerHTML={{ __html: highlighted }} />
-    </pre>
-  );
 }
 
 function formatSubagentLabel(runs, t, name = "") {

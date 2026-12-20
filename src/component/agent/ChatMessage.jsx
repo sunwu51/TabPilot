@@ -1,4 +1,5 @@
 /* global chrome */
+import ToolCodeBlock from "./ToolCodeBlock";
 import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
@@ -752,9 +753,7 @@ function ToolCallBlock({ name, input }) {
         <span className="tool-result-label">🔧 {label}({detail})</span>
       </div>
       {expanded && (
-        <pre className="tool-result-content">
-          {typeof input === "object" ? JSON.stringify(input, null, 2) : String(input)}
-        </pre>
+        <ToolCodeBlock value={input} isExecInput={name === "exec"} />
       )}
     </div>
   );
@@ -851,7 +850,6 @@ function ToolResultBlock({ msg, sessionId = "", imageRefNavigator }) {
     else if (content.success) label = formatToolResultLabel(content.url || content.name || "success");
   }
 
-  const displayContent = typeof content === "string" ? content : JSON.stringify(content, null, 2);
   if (toolName && label === "success") {
     label = toolName;
   }
@@ -879,7 +877,7 @@ function ToolResultBlock({ msg, sessionId = "", imageRefNavigator }) {
         </div>
       )}
       {expanded && (
-        <pre className="tool-result-content">{displayContent}</pre>
+        <ToolCodeBlock value={content} />
       )}
     </div>
   );

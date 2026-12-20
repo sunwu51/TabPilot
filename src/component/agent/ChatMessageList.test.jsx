@@ -118,10 +118,31 @@ describe("ChatMessageList", () => {
     expect(title.textContent).not.toContain("exec:");
     expect(title.textContent).not.toContain("const tabs");
     fireEvent.click(title.closest(".tool-result-header"));
-    const code = document.querySelector(".tool-exec-code-content code.language-javascript");
+    const code = document.querySelector(".tool-code-content code.language-javascript");
     expect(code).not.toBeNull();
     expect(code.textContent).toContain("await tools.tab_list");
     expect(code.innerHTML).toContain("hljs-keyword");
+    expect(document.querySelector("code.language-json .hljs-attr").textContent).toBe('"status"');
+  });
+
+  it("highlights JSON arguments and results and keeps plain text inert", () => {
+    const args = { tabId: 123 };
+    const result = [{ title: "<b>example</b>" }];
+    const messages = content => [
+      { role: "assistant", tool_calls: [{ id: "a", function: { name: "tab_get", arguments: JSON.stringify(args) } }] },
+      { role: "tool", tool_call_id: "a", content }
+    ];
+    const { rerender } = render(<ChatMessageList messages={messages(JSON.stringify(result))} />);
+    fireEvent.click(screen.getByRole("button"));
+    const blocks = document.querySelectorAll("code.language-json");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].querySelector(".hljs-number").textContent).toBe("123");
+    expect(blocks[1].textContent).toBe(JSON.stringify(result, null, 2));
+    expect(blocks[1].querySelector("b")).toBeNull();
+    rerender(<ChatMessageList messages={messages("<b>plain</b>")} />);
+    const plain = document.querySelector("code.language-plaintext");
+    expect(plain.textContent).toBe("<b>plain</b>");
+    expect(plain.querySelector("b")).toBeNull();
   });
 
   it("serializes object-valued tool arguments instead of rendering object coercion", () => {
@@ -240,7 +261,8 @@ describe("ChatMessageList", () => {
     expect(title.textContent).not.toContain("tabs is not iterable");
     expect(document.body.textContent).not.toContain("[object Object]");
     fireEvent.click(title.closest(".tool-result-header"));
-    expect(screen.getByText(/"message": "tabs is not iterable"/)).toBeTruthy();
+    const result = document.querySelector(".tool-code-content:last-child code.language-json");
+    expect(JSON.parse(result.textContent).error.message).toBe("tabs is not iterable");
   });
 
   it("shows sub-agent run summaries inside an expanded create_subagent card", () => {
