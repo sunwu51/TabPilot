@@ -59,11 +59,7 @@
 
 .tool-call-args {
   grid-column: 1 / -1;
-  overflow-wrap: anywhere;
   line-height: 1.45;
-}
-
-.tool-call-header[aria-expanded="false"] .tool-call-args {
   min-width: 0;
   white-space: nowrap;
   text-overflow: ellipsis;

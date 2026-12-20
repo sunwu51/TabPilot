@@ -270,11 +270,7 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
                 {index === 0 && (
                   <span className="tool-call-status">{icon} <span className="tool-duration">{durationSuffix}</span></span>
                 )}
-                {detail && (
-                  <span className="tool-call-args">
-                    {expanded && isExec ? formatToolInputValue(call.args) : detail}
-                  </span>
-                )}
+                {detail && <span className="tool-call-args">{detail}</span>}
               </span>
             );
           })}

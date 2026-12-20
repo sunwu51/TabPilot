@@ -189,7 +189,7 @@ describe("ChatMessageList", () => {
     expect(document.querySelector(".tool-merged-section-label")).toBeNull();
   });
 
-  it("shares status and duration and restores full exec arguments when expanded", () => {
+  it("shares status and duration and keeps exec previews unchanged when toggling details", () => {
     render(
       <ChatMessageList messages={[
         { role: "assistant", tool_calls: [{ id: "a", function: { name: "exec", arguments: "{}" } }] },
@@ -211,8 +211,12 @@ describe("ChatMessageList", () => {
     expect(header.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByText("tabs · tab_list"));
     expect(header.getAttribute("aria-expanded")).toBe("true");
-    expect(screen.getByText('{"maxLength":500,"selector":"@snap_example","tabId":123}')).toBeTruthy();
-    expect(screen.getByText('{"domain":"tabs","name":"tab_list"}')).toBeTruthy();
+    const previews = () => Array.from(header.querySelectorAll(".tool-call-args"), node => node.textContent);
+    expect(previews()).toEqual(["tabs · tab_list", "500 · @snap_example · 123"]);
+    expect(document.querySelector(".tool-merged-section-label")).not.toBeNull();
+    fireEvent.click(header);
+    expect(previews()).toEqual(["tabs · tab_list", "500 · @snap_example · 123"]);
+    expect(document.querySelector(".tool-merged-section-label")).toBeNull();
   });
 
   it("keeps structured exec errors out of the card title", () => {
