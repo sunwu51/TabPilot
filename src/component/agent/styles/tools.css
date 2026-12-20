@@ -30,16 +30,44 @@
   text-overflow: ellipsis;
 }
 
-.tool-exec-multiple {
+.tool-call-header {
   align-items: baseline;
+}
+
+.tool-call-list {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tool-call-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 6px;
+  align-items: baseline;
+}
+
+.tool-call-row .tool-result-label {
+  font-weight: 600;
+}
+
+.tool-call-status {
   white-space: nowrap;
 }
 
-.tool-exec-calls {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  gap: 2px;
+.tool-call-args {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+  line-height: 1.45;
+}
+
+.tool-call-header[aria-expanded="false"] .tool-call-args {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
 }
 
 .tool-result-pending-hint {

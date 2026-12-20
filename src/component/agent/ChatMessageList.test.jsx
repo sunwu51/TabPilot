@@ -114,7 +114,7 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tab_list\(\)/);
+    const title = screen.getByText("tab_list");
     expect(title.textContent).not.toContain("exec:");
     expect(title.textContent).not.toContain("const tabs");
     fireEvent.click(title.closest(".tool-result-header"));
@@ -133,7 +133,7 @@ describe("ChatMessageList", () => {
         ]}
       />
     );
-    expect(screen.getByText(/tab_list\(\{"active":true\}\)/)).toBeTruthy();
+    expect(screen.getByText('{"active":true}')).toBeTruthy();
     expect(document.body.textContent).not.toContain("[object Object]");
   });
 
@@ -153,7 +153,8 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/mcp\.github\.search-issues\(bug\)/);
+    const title = screen.getByText("mcp.github.search-issues");
+    expect(screen.getByText("bug")).toBeTruthy();
     expect(title.textContent).not.toContain("exec:");
   });
 
@@ -177,14 +178,38 @@ describe("ChatMessageList", () => {
     );
 
     const header = screen.getByRole("button");
-    const rows = header.querySelectorAll(".tool-exec-calls .tool-result-label");
+    const rows = header.querySelectorAll(".tool-call-row");
     expect(rows).toHaveLength(2);
-    expect(rows[0].textContent).toBe('tools.listTools({"domain":"tabs"})');
+    expect(rows[0].querySelector(".tool-result-label").textContent).toBe("tools.listTools");
+    expect(rows[0].querySelector(".tool-call-args").textContent).toBe("tabs");
     expect(rows[1].textContent).toContain("tools.describeMcpTool");
     fireEvent.click(rows[1]);
     expect(document.querySelector(".tool-merged-section-label")).not.toBeNull();
     fireEvent.click(rows[0]);
     expect(document.querySelector(".tool-merged-section-label")).toBeNull();
+  });
+
+  it("shares status and duration and restores full exec arguments when expanded", () => {
+    render(
+      <ChatMessageList messages={[
+        { role: "assistant", tool_calls: [{ id: "a", function: { name: "exec", arguments: "{}" } }] },
+        {
+          role: "tool", tool_call_id: "a", tool_name: "exec", content: "{}", durationMs: 1,
+          _codeToolCalls: [
+            { name: "tools.describeTool", args: { domain: "tabs", name: "tab_list" } },
+            { name: "tab_update", args: { tabId: 123, active: true } },
+            { name: "tools.listDomains", args: {} }
+          ]
+        }
+      ]} />
+    );
+    const header = screen.getByRole("button");
+    expect(header.querySelectorAll(".tool-call-status")).toHaveLength(1);
+    expect(header.querySelector(".tool-duration").textContent).toBe("1ms");
+    expect(header.querySelectorAll(".tool-call-args")).toHaveLength(2);
+    expect(screen.getByText("Tab 123 · active=true")).toBeTruthy();
+    fireEvent.click(screen.getByText("tabs · tab_list"));
+    expect(screen.getByText('{"domain":"tabs","name":"tab_list"}')).toBeTruthy();
   });
 
   it("keeps structured exec errors out of the card title", () => {
@@ -203,7 +228,7 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tab_list\(\)/);
+    const title = screen.getByText("tab_list");
     expect(title.textContent).not.toContain("exec:");
     expect(title.textContent).not.toContain("tabs is not iterable");
     expect(document.body.textContent).not.toContain("[object Object]");

@@ -236,17 +236,15 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   const subagentName = item.resultMessage?._subagentTemplateName || (typeof item.input?.name === "string" ? item.input.name.trim() : "");
   const subagentMessage = item.resultMessage?._subagentMessage || "";
   const subagentToolArgs = item.resultMessage?._subagentToolArgs;
-  const inputDetail = isExec ? "" : formatToolInputDetail(item.input);
   const inputDisplay = formatToolDisplayValue(item.input);
-  const callLabels = isExec && Array.isArray(codeToolCalls) ? codeToolCalls.map(formatNestedToolCall) : [];
-  const hasMultipleCalls = callLabels.length > 1;
-  const label = isExec
-    ? callLabels[0] || "exec"
-    : isSubagent
-      ? formatSubagentLabel(subagentRuns, t, subagentName)
-      : `${name}${inputDetail ? `(${inputDetail})` : ""}`;
+  const calls = isExec && Array.isArray(codeToolCalls) && codeToolCalls.length
+    ? codeToolCalls
+    : [{
+        name: isSubagent ? formatSubagentLabel(subagentRuns, t, subagentName) : name,
+        args: isExec || isSubagent ? null : item.input
+      }];
   const durationMs = item.resultMessage?.durationMs;
-  const durationSuffix = typeof durationMs === "number" ? `${durationMs}ms ` : "";
+  const durationSuffix = typeof durationMs === "number" ? `${durationMs}ms` : "";
   const icon = hasResult ? (isError ? "❌" : "✅") : "⏳";
   const pendingHint = !hasResult
     ? (isSubagent ? t("subagentRunning") : (isImageToolName(name) ? "图片生成中..." : ""))
@@ -255,25 +253,32 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   return (
     <div className={`tool-result-msg ${isError ? "tool-result-error" : ""}`}>
       <div
-        className={hasMultipleCalls ? "tool-result-header tool-exec-multiple" : "tool-result-header"}
+        className="tool-result-header tool-call-header"
+        aria-expanded={expanded}
         role="button"
         tabIndex={0}
         onClick={toggleExpanded}
         onKeyDown={(event) => handleToggleKeyDown(event, toggleExpanded)}
       >
         <span className="tool-result-arrow">{expanded ? "▼" : "▶"}</span>
-        {hasMultipleCalls ? (
-          <>
-            <span>{icon} <span className="tool-duration">{durationSuffix}</span></span>
-            <span className="tool-exec-calls">
-              {callLabels.map((text, index) => (
-                <span key={index} className="tool-result-label">{text}</span>
-              ))}
-            </span>
-          </>
-        ) : (
-          <span className="tool-result-label">{icon} <span className="tool-duration">{durationSuffix}</span>{label}</span>
-        )}
+        <span className="tool-call-list">
+          {calls.map((call, index) => {
+            const detail = formatToolInputDetail(call?.args);
+            return (
+              <span className="tool-call-row" key={index}>
+                <span className="tool-result-label">{call?.name || "tool"}</span>
+                {index === 0 && (
+                  <span className="tool-call-status">{icon} <span className="tool-duration">{durationSuffix}</span></span>
+                )}
+                {detail && (
+                  <span className="tool-call-args">
+                    {expanded && isExec ? formatToolInputValue(call.args) : detail}
+                  </span>
+                )}
+              </span>
+            );
+          })}
+        </span>
       </div>
       {pendingHint && <div className="tool-result-pending-hint loading-dots">{pendingHint}</div>}
       {isSubagent && subagentMessage && (
@@ -669,12 +674,16 @@ function parseToolInput(input) {
 }
 
 function formatToolInputDetail(input) {
-  if (!input || typeof input !== "object") return String(input || "");
-  if (input.tabId) return `Tab ${formatToolInputValue(input.tabId)}`;
-  if (input.tabIds) return `${Array.isArray(input.tabIds) ? input.tabIds.length : formatToolInputValue(input.tabIds)} tabs`;
-  if (input.url) return formatToolInputValue(input.url);
-  if (input.query) return formatToolInputValue(input.query);
-  return formatToolInputValue(input);
+  if (input == null || typeof input !== "object" || Array.isArray(input)) return formatToolInputValue(input);
+  const entries = Object.entries(input);
+  return entries.map(([key, value]) => {
+    const text = formatToolInputValue(value) || JSON.stringify(value);
+    if (key === "tabId") return `Tab ${text}`;
+    if (key === "tabIds" && Array.isArray(value)) return `${value.length} tabs`;
+    if (key === "domain" || (key === "name" && input.domain)) return text;
+    if (entries.length === 1 && (key === "url" || key === "query")) return text;
+    return `${key}=${text}`;
+  }).join(" · ");
 }
 
 function formatToolInputValue(value) {
@@ -834,16 +843,6 @@ function formatSubagentLabel(runs, t, name = "") {
   const failed = runs.filter(run => run?.status === "error").length;
   const stepsLabel = t("subagentSteps");
   return `${prefix} · ${finished}/${runs.length} ${stepsLabel}${failed > 0 ? ` · ${failed} ${t("subagentFailed")}` : ""}`;
-}
-
-function formatNestedToolCall(call) {
-  const name = String(call?.name || "tool");
-  const args = call?.args;
-  const rawDetail = args && typeof args === "object" && !Array.isArray(args) && Object.keys(args).length === 0
-    ? ""
-    : formatToolInputDetail(args);
-  const detail = rawDetail.length > 120 ? `${rawDetail.slice(0, 117)}...` : rawDetail;
-  return `${name}(${detail})`;
 }
 
 function isToolResultForPreviousAssistant(messages, index) {
