@@ -157,7 +157,7 @@ describe("ChatMessageList", () => {
     expect(title.textContent).not.toContain("exec:");
   });
 
-  it("shows runtime discovery helpers in the tool card title", () => {
+  it("shows each nested call on its own row in one expandable exec header", () => {
     render(
       <ChatMessageList
         messages={[
@@ -176,8 +176,15 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tools\.listTools\(\{"domain":"tabs"\}\).*tools\.describeMcpTool/);
-    expect(title.textContent).not.toContain("exec:");
+    const header = screen.getByRole("button");
+    const rows = header.querySelectorAll(".tool-exec-calls .tool-result-label");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].textContent).toBe('tools.listTools({"domain":"tabs"})');
+    expect(rows[1].textContent).toContain("tools.describeMcpTool");
+    fireEvent.click(rows[1]);
+    expect(document.querySelector(".tool-merged-section-label")).not.toBeNull();
+    fireEvent.click(rows[0]);
+    expect(document.querySelector(".tool-merged-section-label")).toBeNull();
   });
 
   it("keeps structured exec errors out of the card title", () => {

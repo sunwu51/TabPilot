@@ -30,6 +30,18 @@
   text-overflow: ellipsis;
 }
 
+.tool-exec-multiple {
+  align-items: baseline;
+  white-space: nowrap;
+}
+
+.tool-exec-calls {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  gap: 2px;
+}
+
 .tool-result-pending-hint {
   padding: 0 8px 6px 22px;
   color: #6b7280;

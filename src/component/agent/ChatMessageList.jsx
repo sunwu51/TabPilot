@@ -238,8 +238,10 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   const subagentToolArgs = item.resultMessage?._subagentToolArgs;
   const inputDetail = isExec ? "" : formatToolInputDetail(item.input);
   const inputDisplay = formatToolDisplayValue(item.input);
+  const callLabels = isExec && Array.isArray(codeToolCalls) ? codeToolCalls.map(formatNestedToolCall) : [];
+  const hasMultipleCalls = callLabels.length > 1;
   const label = isExec
-    ? formatExecToolLabel(codeToolCalls)
+    ? callLabels[0] || "exec"
     : isSubagent
       ? formatSubagentLabel(subagentRuns, t, subagentName)
       : `${name}${inputDetail ? `(${inputDetail})` : ""}`;
@@ -253,14 +255,25 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   return (
     <div className={`tool-result-msg ${isError ? "tool-result-error" : ""}`}>
       <div
-        className="tool-result-header"
+        className={hasMultipleCalls ? "tool-result-header tool-exec-multiple" : "tool-result-header"}
         role="button"
         tabIndex={0}
         onClick={toggleExpanded}
         onKeyDown={(event) => handleToggleKeyDown(event, toggleExpanded)}
       >
         <span className="tool-result-arrow">{expanded ? "▼" : "▶"}</span>
-        <span className="tool-result-label">{icon} <span className="tool-duration">{durationSuffix}</span>{label}</span>
+        {hasMultipleCalls ? (
+          <>
+            <span>{icon} <span className="tool-duration">{durationSuffix}</span></span>
+            <span className="tool-exec-calls">
+              {callLabels.map((text, index) => (
+                <span key={index} className="tool-result-label">{text}</span>
+              ))}
+            </span>
+          </>
+        ) : (
+          <span className="tool-result-label">{icon} <span className="tool-duration">{durationSuffix}</span>{label}</span>
+        )}
       </div>
       {pendingHint && <div className="tool-result-pending-hint loading-dots">{pendingHint}</div>}
       {isSubagent && subagentMessage && (
@@ -821,11 +834,6 @@ function formatSubagentLabel(runs, t, name = "") {
   const failed = runs.filter(run => run?.status === "error").length;
   const stepsLabel = t("subagentSteps");
   return `${prefix} · ${finished}/${runs.length} ${stepsLabel}${failed > 0 ? ` · ${failed} ${t("subagentFailed")}` : ""}`;
-}
-
-function formatExecToolLabel(toolCalls) {
-  if (!Array.isArray(toolCalls) || toolCalls.length === 0) return "exec";
-  return toolCalls.map(call => formatNestedToolCall(call)).join(" ");
 }
 
 function formatNestedToolCall(call) {
