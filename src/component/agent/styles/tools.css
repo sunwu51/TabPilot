@@ -64,9 +64,9 @@
 }
 
 .tool-call-header[aria-expanded="false"] .tool-call-args {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   overflow: hidden;
 }
 

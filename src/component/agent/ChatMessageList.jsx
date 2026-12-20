@@ -675,15 +675,9 @@ function parseToolInput(input) {
 
 function formatToolInputDetail(input) {
   if (input == null || typeof input !== "object" || Array.isArray(input)) return formatToolInputValue(input);
-  const entries = Object.entries(input);
-  return entries.map(([key, value]) => {
-    const text = formatToolInputValue(value) || JSON.stringify(value);
-    if (key === "tabId") return `Tab ${text}`;
-    if (key === "tabIds" && Array.isArray(value)) return `${value.length} tabs`;
-    if (key === "domain" || (key === "name" && input.domain)) return text;
-    if (entries.length === 1 && (key === "url" || key === "query")) return text;
-    return `${key}=${text}`;
-  }).join(" · ");
+  return Object.values(input)
+    .map(value => formatToolInputValue(value) || JSON.stringify(value))
+    .join(" · ");
 }
 
 function formatToolInputValue(value) {

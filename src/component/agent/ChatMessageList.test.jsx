@@ -197,7 +197,7 @@ describe("ChatMessageList", () => {
           role: "tool", tool_call_id: "a", tool_name: "exec", content: "{}", durationMs: 1,
           _codeToolCalls: [
             { name: "tools.describeTool", args: { domain: "tabs", name: "tab_list" } },
-            { name: "tab_update", args: { tabId: 123, active: true } },
+            { name: "dom_get_html", args: { maxLength: 500, selector: "@snap_example", tabId: 123 } },
             { name: "tools.listDomains", args: {} }
           ]
         }
@@ -207,8 +207,11 @@ describe("ChatMessageList", () => {
     expect(header.querySelectorAll(".tool-call-status")).toHaveLength(1);
     expect(header.querySelector(".tool-duration").textContent).toBe("1ms");
     expect(header.querySelectorAll(".tool-call-args")).toHaveLength(2);
-    expect(screen.getByText("Tab 123 · active=true")).toBeTruthy();
+    expect(screen.getByText("500 · @snap_example · 123")).toBeTruthy();
+    expect(header.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(screen.getByText("tabs · tab_list"));
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText('{"maxLength":500,"selector":"@snap_example","tabId":123}')).toBeTruthy();
     expect(screen.getByText('{"domain":"tabs","name":"tab_list"}')).toBeTruthy();
   });
 
