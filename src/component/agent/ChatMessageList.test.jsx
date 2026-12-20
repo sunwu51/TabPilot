@@ -56,7 +56,7 @@ describe("ChatMessageList", () => {
     );
 
     expect(screen.getByText("以上消息已经被压缩")).toBeTruthy();
-    expect(screen.getAllByText("展开查看 6 个工具调用详情")).toHaveLength(2);
+    expect(screen.getAllByText("展开查看 6 轮工具调用详情")).toHaveLength(2);
   });
 
   it("keeps a long tool group expanded while new tool results arrive", () => {
@@ -68,11 +68,11 @@ describe("ChatMessageList", () => {
     }));
     const { rerender } = render(<ChatMessageList messages={makeMessages(6)} />);
 
-    fireEvent.click(screen.getByText("展开查看 6 个工具调用详情"));
+    fireEvent.click(screen.getByText("展开查看 6 轮工具调用详情"));
     expect(document.querySelector(".tool-result-arrow")?.textContent).toBe("▼");
 
     rerender(<ChatMessageList messages={makeMessages(7)} />);
-    expect(screen.getByText("展开查看 7 个工具调用详情")).toBeTruthy();
+    expect(screen.getByText("展开查看 7 轮工具调用详情")).toBeTruthy();
     expect(document.querySelector(".tool-result-arrow")?.textContent).toBe("▼");
   });
 
@@ -114,14 +114,35 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tab_list\(\)/);
+    const title = screen.getByText("tab_list");
     expect(title.textContent).not.toContain("exec:");
     expect(title.textContent).not.toContain("const tabs");
     fireEvent.click(title.closest(".tool-result-header"));
-    const code = document.querySelector(".tool-exec-code-content code.language-javascript");
+    const code = document.querySelector(".tool-code-content code.language-javascript");
     expect(code).not.toBeNull();
     expect(code.textContent).toContain("await tools.tab_list");
     expect(code.innerHTML).toContain("hljs-keyword");
+    expect(document.querySelector("code.language-json .hljs-attr").textContent).toBe('"status"');
+  });
+
+  it("highlights JSON arguments and results and keeps plain text inert", () => {
+    const args = { tabId: 123 };
+    const result = [{ title: "<b>example</b>" }];
+    const messages = content => [
+      { role: "assistant", tool_calls: [{ id: "a", function: { name: "tab_get", arguments: JSON.stringify(args) } }] },
+      { role: "tool", tool_call_id: "a", content }
+    ];
+    const { rerender } = render(<ChatMessageList messages={messages(JSON.stringify(result))} />);
+    fireEvent.click(screen.getByRole("button"));
+    const blocks = document.querySelectorAll("code.language-json");
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].querySelector(".hljs-number").textContent).toBe("123");
+    expect(blocks[1].textContent).toBe(JSON.stringify(result, null, 2));
+    expect(blocks[1].querySelector("b")).toBeNull();
+    rerender(<ChatMessageList messages={messages("<b>plain</b>")} />);
+    const plain = document.querySelector("code.language-plaintext");
+    expect(plain.textContent).toBe("<b>plain</b>");
+    expect(plain.querySelector("b")).toBeNull();
   });
 
   it("serializes object-valued tool arguments instead of rendering object coercion", () => {
@@ -133,7 +154,7 @@ describe("ChatMessageList", () => {
         ]}
       />
     );
-    expect(screen.getByText(/tab_list\(\{"active":true\}\)/)).toBeTruthy();
+    expect(screen.getByText('{"active":true}')).toBeTruthy();
     expect(document.body.textContent).not.toContain("[object Object]");
   });
 
@@ -153,11 +174,12 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/mcp\.github\.search-issues\(bug\)/);
+    const title = screen.getByText("mcp.github.search-issues");
+    expect(screen.getByText("bug")).toBeTruthy();
     expect(title.textContent).not.toContain("exec:");
   });
 
-  it("shows runtime discovery helpers in the tool card title", () => {
+  it("shows each nested call on its own row in one expandable exec header", () => {
     render(
       <ChatMessageList
         messages={[
@@ -176,8 +198,46 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tools\.listTools\(\{"domain":"tabs"\}\).*tools\.describeMcpTool/);
-    expect(title.textContent).not.toContain("exec:");
+    const header = screen.getByRole("button");
+    const rows = header.querySelectorAll(".tool-call-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0].querySelector(".tool-result-label").textContent).toBe("tools.listTools");
+    expect(rows[0].querySelector(".tool-call-args").textContent).toBe("tabs");
+    expect(rows[1].textContent).toContain("tools.describeMcpTool");
+    fireEvent.click(rows[1]);
+    expect(document.querySelector(".tool-merged-section-label")).not.toBeNull();
+    fireEvent.click(rows[0]);
+    expect(document.querySelector(".tool-merged-section-label")).toBeNull();
+  });
+
+  it("shares status and duration and keeps exec previews unchanged when toggling details", () => {
+    render(
+      <ChatMessageList messages={[
+        { role: "assistant", tool_calls: [{ id: "a", function: { name: "exec", arguments: "{}" } }] },
+        {
+          role: "tool", tool_call_id: "a", tool_name: "exec", content: "{}", durationMs: 1,
+          _codeToolCalls: [
+            { name: "tools.describeTool", args: { domain: "tabs", name: "tab_list" } },
+            { name: "dom_get_html", args: { maxLength: 500, selector: "@snap_example", tabId: 123 } },
+            { name: "tools.listDomains", args: {} }
+          ]
+        }
+      ]} />
+    );
+    const header = screen.getByRole("button");
+    expect(header.querySelectorAll(".tool-call-status")).toHaveLength(1);
+    expect(header.querySelector(".tool-duration").textContent).toBe("1ms");
+    expect(header.querySelectorAll(".tool-call-args")).toHaveLength(2);
+    expect(screen.getByText("500 · @snap_example · 123")).toBeTruthy();
+    expect(header.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(screen.getByText("tabs · tab_list"));
+    expect(header.getAttribute("aria-expanded")).toBe("true");
+    const previews = () => Array.from(header.querySelectorAll(".tool-call-args"), node => node.textContent);
+    expect(previews()).toEqual(["tabs · tab_list", "500 · @snap_example · 123"]);
+    expect(document.querySelector(".tool-merged-section-label")).not.toBeNull();
+    fireEvent.click(header);
+    expect(previews()).toEqual(["tabs · tab_list", "500 · @snap_example · 123"]);
+    expect(document.querySelector(".tool-merged-section-label")).toBeNull();
   });
 
   it("keeps structured exec errors out of the card title", () => {
@@ -196,12 +256,13 @@ describe("ChatMessageList", () => {
       />
     );
 
-    const title = screen.getByText(/tab_list\(\)/);
+    const title = screen.getByText("tab_list");
     expect(title.textContent).not.toContain("exec:");
     expect(title.textContent).not.toContain("tabs is not iterable");
     expect(document.body.textContent).not.toContain("[object Object]");
     fireEvent.click(title.closest(".tool-result-header"));
-    expect(screen.getByText(/"message": "tabs is not iterable"/)).toBeTruthy();
+    const result = document.querySelector(".tool-code-content:last-child code.language-json");
+    expect(JSON.parse(result.textContent).error.message).toBe("tabs is not iterable");
   });
 
   it("shows sub-agent run summaries inside an expanded create_subagent card", () => {

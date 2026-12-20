@@ -1,11 +1,9 @@
 import { memo, useMemo, useState } from "react";
-import hljs from "highlight.js/lib/core";
-import javascript from "highlight.js/lib/languages/javascript";
+import ToolCodeBlock from "./ToolCodeBlock";
+import { parseStructuredJson } from "./toolDisplay";
 import ChatMessage, { EditableChatImage } from "./ChatMessage";
 import { useI18n, tr } from "../../i18n";
 import { hasVisibleText } from "./textVisibility";
-
-hljs.registerLanguage("javascript", javascript);
 
 const HIDDEN_TOOL_CARD_NAMES = new Set(["plan_create_for_session", "plan_update_for_session", "request_user_input"]);
 
@@ -166,7 +164,7 @@ function CollapsedToolGroup({
           onKeyDown={(event) => handleToggleKeyDown(event, toggleExpanded)}
         >
           <span className="tool-result-arrow">{expanded ? "▼" : "▶"}</span>
-          <span className="tool-result-label">{tr(`展开查看 ${toolCallCount} 个工具调用详情`, `Show ${toolCallCount} tool call details`)}</span>
+          <span className="tool-result-label">{tr(`展开查看 ${toolCallCount} 轮工具调用详情`, `Show ${toolCallCount} tool call details`)}</span>
         </div>
         {expanded && (
           <div className="tool-group-content">
@@ -236,15 +234,14 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   const subagentName = item.resultMessage?._subagentTemplateName || (typeof item.input?.name === "string" ? item.input.name.trim() : "");
   const subagentMessage = item.resultMessage?._subagentMessage || "";
   const subagentToolArgs = item.resultMessage?._subagentToolArgs;
-  const inputDetail = isExec ? "" : formatToolInputDetail(item.input);
-  const inputDisplay = formatToolDisplayValue(item.input);
-  const label = isExec
-    ? formatExecToolLabel(codeToolCalls)
-    : isSubagent
-      ? formatSubagentLabel(subagentRuns, t, subagentName)
-      : `${name}${inputDetail ? `(${inputDetail})` : ""}`;
+  const calls = isExec && Array.isArray(codeToolCalls) && codeToolCalls.length
+    ? codeToolCalls
+    : [{
+        name: isSubagent ? formatSubagentLabel(subagentRuns, t, subagentName) : name,
+        args: isExec || isSubagent ? null : item.input
+      }];
   const durationMs = item.resultMessage?.durationMs;
-  const durationSuffix = typeof durationMs === "number" ? `${durationMs}ms ` : "";
+  const durationSuffix = typeof durationMs === "number" ? `${durationMs}ms` : "";
   const icon = hasResult ? (isError ? "❌" : "✅") : "⏳";
   const pendingHint = !hasResult
     ? (isSubagent ? t("subagentRunning") : (isImageToolName(name) ? "图片生成中..." : ""))
@@ -253,14 +250,28 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
   return (
     <div className={`tool-result-msg ${isError ? "tool-result-error" : ""}`}>
       <div
-        className="tool-result-header"
+        className="tool-result-header tool-call-header"
+        aria-expanded={expanded}
         role="button"
         tabIndex={0}
         onClick={toggleExpanded}
         onKeyDown={(event) => handleToggleKeyDown(event, toggleExpanded)}
       >
         <span className="tool-result-arrow">{expanded ? "▼" : "▶"}</span>
-        <span className="tool-result-label">{icon} <span className="tool-duration">{durationSuffix}</span>{label}</span>
+        <span className="tool-call-list">
+          {calls.map((call, index) => {
+            const detail = formatToolInputDetail(call?.args);
+            return (
+              <span className="tool-call-row" key={index}>
+                <span className="tool-result-label">{call?.name || "tool"}</span>
+                {index === 0 && (
+                  <span className="tool-call-status">{icon} <span className="tool-duration">{durationSuffix}</span></span>
+                )}
+                {detail && <span className="tool-call-args">{detail}</span>}
+              </span>
+            );
+          })}
+        </span>
       </div>
       {pendingHint && <div className="tool-result-pending-hint loading-dots">{pendingHint}</div>}
       {isSubagent && subagentMessage && (
@@ -288,9 +299,7 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
       {expanded && (
         <>
           <div className="tool-merged-section-label">{t("toolArgsSection")}</div>
-          {isExec
-            ? <HighlightedExecCode code={item.input?.code} />
-            : <pre className={buildToolContentClassName(inputDisplay.isJson)}>{inputDisplay.text}</pre>}
+          <ToolCodeBlock value={item.input} isExecInput={isExec} />
           {isSubagent && subagentRuns.length > 0 && (
             <>
               <div className="tool-merged-section-label">{t("subagentRunsSection")}</div>
@@ -310,7 +319,7 @@ function MergedToolCallBlock({ item, sessionId = "", imageRefNavigator }) {
           {hasResult && (
             <>
               <div className="tool-merged-section-label">{t("toolResultSection")}</div>
-              <pre className={buildToolContentClassName(result.isJson)}>{result.displayContent}</pre>
+              <ToolCodeBlock value={result.displayContent} />
             </>
           )}
         </>
@@ -656,12 +665,10 @@ function parseToolInput(input) {
 }
 
 function formatToolInputDetail(input) {
-  if (!input || typeof input !== "object") return String(input || "");
-  if (input.tabId) return `Tab ${formatToolInputValue(input.tabId)}`;
-  if (input.tabIds) return `${Array.isArray(input.tabIds) ? input.tabIds.length : formatToolInputValue(input.tabIds)} tabs`;
-  if (input.url) return formatToolInputValue(input.url);
-  if (input.query) return formatToolInputValue(input.query);
-  return formatToolInputValue(input);
+  if (input == null || typeof input !== "object" || Array.isArray(input)) return formatToolInputValue(input);
+  return Object.values(input)
+    .map(value => formatToolInputValue(value) || JSON.stringify(value))
+    .join(" · ");
 }
 
 function formatToolInputValue(value) {
@@ -676,12 +683,11 @@ function formatToolInputValue(value) {
 
 function summarizeToolResultMessage(message) {
   if (!message) {
-    return { isError: false, label: "", displayContent: "", displayImageUrl: "", isJson: false };
+    return { isError: false, label: "", displayContent: "", displayImageUrl: "" };
   }
 
   const content = message.content;
-  const display = formatToolDisplayValue(content);
-  const parsed = display.parsedJson || (content && typeof content === "object" ? content : null);
+  const parsed = parseStructuredJson(content);
   let label = "tool result";
   let isError = false;
 
@@ -707,85 +713,12 @@ function summarizeToolResultMessage(message) {
     label,
     toolName: message.tool_name || "",
     displayImageUrl: message.displayImageUrl || "",
-    displayContent: display.text,
-    isJson: display.isJson
-  };
-}
-
-function buildToolContentClassName(isJson) {
-  return `tool-result-content${isJson ? " tool-json-content" : ""}`;
-}
-
-function formatToolDisplayValue(value) {
-  if (value === undefined) {
-    return { text: "", isJson: false, parsedJson: null };
-  }
-
-  const parsed = parseStructuredJson(value);
-  if (parsed.ok) {
-    return {
-      text: stringifyToolJson(parsed.value),
-      isJson: true,
-      parsedJson: parsed.value
-    };
-  }
-
-  if (typeof value === "string") {
-    return { text: value, isJson: false, parsedJson: null };
-  }
-  return {
-    text: stringifyToolJson(value),
-    isJson: false,
-    parsedJson: null
+    displayContent: parsed ?? content
   };
 }
 
 function isImageToolName(name) {
   return name === "image_gen" || name === "image_edit";
-}
-
-function parseStructuredJson(value, depth = 0) {
-  if (isStructuredJson(value)) {
-    return { ok: true, value };
-  }
-
-  if (typeof value !== "string") {
-    return { ok: false, value: null };
-  }
-
-  const trimmed = value.trim();
-  if (!looksLikeJsonText(trimmed)) {
-    return { ok: false, value: null };
-  }
-
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (typeof parsed === "string" && depth < 2 && looksLikeJsonText(parsed.trim())) {
-      return parseStructuredJson(parsed, depth + 1);
-    }
-    return isStructuredJson(parsed) ? { ok: true, value: parsed } : { ok: false, value: null };
-  } catch (_e) {
-    return { ok: false, value: null };
-  }
-}
-
-function isStructuredJson(value) {
-  return Array.isArray(value) || (value !== null && typeof value === "object");
-}
-
-function looksLikeJsonText(value) {
-  if (!value) return false;
-  const first = value[0];
-  const last = value[value.length - 1];
-  return (first === "{" && last === "}") || (first === "[" && last === "]") || first === "\"";
-}
-
-function stringifyToolJson(value) {
-  try {
-    return JSON.stringify(value ?? {}, null, 2);
-  } catch (_e) {
-    return String(value);
-  }
 }
 
 function isToolLikeMessage(message) {
@@ -804,16 +737,6 @@ function formatToolResultLabel(value) {
   return formatToolInputValue(value);
 }
 
-function HighlightedExecCode({ code }) {
-  const source = typeof code === "string" ? code : "";
-  const highlighted = useMemo(() => hljs.highlight(source, { language: "javascript" }).value, [source]);
-  return (
-    <pre className="tool-result-content tool-exec-code-content">
-      <code className="hljs language-javascript" dangerouslySetInnerHTML={{ __html: highlighted }} />
-    </pre>
-  );
-}
-
 function formatSubagentLabel(runs, t, name = "") {
   const prefix = name || "subagent";
   if (!Array.isArray(runs) || runs.length === 0) return prefix;
@@ -821,21 +744,6 @@ function formatSubagentLabel(runs, t, name = "") {
   const failed = runs.filter(run => run?.status === "error").length;
   const stepsLabel = t("subagentSteps");
   return `${prefix} · ${finished}/${runs.length} ${stepsLabel}${failed > 0 ? ` · ${failed} ${t("subagentFailed")}` : ""}`;
-}
-
-function formatExecToolLabel(toolCalls) {
-  if (!Array.isArray(toolCalls) || toolCalls.length === 0) return "exec";
-  return toolCalls.map(call => formatNestedToolCall(call)).join(" ");
-}
-
-function formatNestedToolCall(call) {
-  const name = String(call?.name || "tool");
-  const args = call?.args;
-  const rawDetail = args && typeof args === "object" && !Array.isArray(args) && Object.keys(args).length === 0
-    ? ""
-    : formatToolInputDetail(args);
-  const detail = rawDetail.length > 120 ? `${rawDetail.slice(0, 117)}...` : rawDetail;
-  return `${name}(${detail})`;
 }
 
 function isToolResultForPreviousAssistant(messages, index) {

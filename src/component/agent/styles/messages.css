@@ -614,6 +614,7 @@
   box-shadow: 2px 2px 0 0 #93c5fd;
 }
 
-.chat-bubble-assistant {
+.chat-bubble-assistant,
+.tool-result-msg {
   box-shadow: 2px 2px 0 0 #d1d5db;
 }
